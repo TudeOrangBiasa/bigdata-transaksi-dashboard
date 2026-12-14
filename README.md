@@ -273,7 +273,7 @@ Status anotasi adalah enum `perlu_dicek`, `dipantau`, atau `selesai`. `isWatched
 - Tabel produk paling banyak direview: harga snapshot, jumlah review, rata-rata rating, dan persentase positif.
 - Filter kategori dan tahun yang berlaku untuk semua kartu, grafik, tabel, dan panel.
 - Bilah navigasi lengket untuk lompat antar bagian (Ringkasan, Tren & Kategori, Produk & Penyebab, Catatan Owner, Catatan Saya, Sumber Data) dengan penanda bagian yang sedang dibaca, plus tombol kembali ke atas.
-- Tombol reset filter, chip penanda filter aktif yang bisa dihapus satu per satu, dan filter yang ikut tercatat di URL sehingga tampilan terfilter bisa dibagikan dan tetap ada setelah halaman dimuat ulang.
+- Tombol reset filter yang hanya satu terlihat pada satu posisi gulir, ringkasan filter aktif pada bilah navigasi saat kartu filter tergulir keluar, dan filter yang ikut tercatat di URL sehingga tampilan terfilter bisa dibagikan dan tetap ada setelah halaman dimuat ulang.
 - Tabel produk yang bisa dicari namanya, diurutkan lewat sort allowlist server, dinavigasi per halaman, dan diunduh sebagai CSV halaman aktif.
 - Preset tampilan filter yang disimpan pengguna, diterapkan dengan satu klik, dan dihapus lewat dialog konfirmasi.
 - Catatan keputusan per produk dan per kategori dengan status tindak lanjut dan pilihan pantauan, lengkap dengan panel Catatan dan pantauan saya yang bisa difilter, dicari, dinavigasi, diubah, dihapus, dan diekspor sebagai CSV.
