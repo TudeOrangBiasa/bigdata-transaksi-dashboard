@@ -16,6 +16,7 @@
 // reviewDate. Keduanya opsional dan selalu divalidasi di server.
 
 import express from "express";
+import compression from "compression";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { ObjectId } from "mongodb";
@@ -67,6 +68,7 @@ function categoryLabel(slug) {
 const app = express();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(here, "..", "dist");
+app.use(compression());
 app.use(express.static(distDir));
 app.use(express.json({ limit: "16kb" }));
 app.use((err, _req, res, next) => {

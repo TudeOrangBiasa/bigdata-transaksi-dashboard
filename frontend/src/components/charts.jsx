@@ -1,0 +1,136 @@
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  ReferenceDot,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { fmtAxis, fmtFull } from "@/lib/format";
+
+const BAR_DEFAULT = "#0f766e";
+const BAR_RISK = "#e11d48";
+
+export function TrendChart({ points, peak }) {
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-0.5 w-5 rounded bg-[#0f766e]" /> Total review
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-0.5 w-5 rounded bg-[#e11d48]" /> Rating rendah
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#b45309]" /> Puncak volume
+        </span>
+      </div>
+      <div
+        role="img"
+        aria-label={`Grafik tren review per periode. Periode terbanyak ${peak ? peak.period + " dengan " + fmtFull.format(peak.reviewCount) + " review" : "tidak tersedia"}.`}
+      >
+        <ResponsiveContainer width="100%" height={300}>
+          <LineChart data={points} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="period" tick={{ fontSize: 11 }} minTickGap={36} />
+            <YAxis tickFormatter={fmtAxis} width={62} tick={{ fontSize: 11 }} />
+            <Tooltip formatter={(value, name) => [fmtFull.format(value), name]} />
+            <Line
+              type={points.length <= 2 ? "linear" : "monotone"}
+              dataKey="reviewCount"
+              name="Total review"
+              stroke="#0f766e"
+              strokeWidth={2.5}
+              dot={points.length <= 2 ? { r: 3 } : false}
+              activeDot={{ r: 4 }}
+              isAnimationActive={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="lowRating"
+              name="Rating rendah"
+              stroke="#e11d48"
+              strokeWidth={1.75}
+              dot={false}
+              activeDot={{ r: 3 }}
+              isAnimationActive={false}
+            />
+            {peak && (
+              <ReferenceDot
+                x={peak.period}
+                y={peak.reviewCount}
+                r={6}
+                fill="#b45309"
+                stroke="#ffffff"
+                strokeWidth={2}
+              />
+            )}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">
+        Periode terakhir belum penuh.
+      </p>
+    </>
+  );
+}
+
+export function CategoryBarChart({ data, riskyCategory }) {
+  const sliced = data.slice(0, 8);
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#0f766e]" /> Volume aman
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#e11d48]" /> Rating rendah tertinggi
+        </span>
+      </div>
+      <div
+        role="img"
+        aria-label={`Grafik batang review per kategori. Kategori terbanyak ${data[0] ? data[0].label + " dengan " + fmtFull.format(data[0].reviewCount) + " review" : "tidak tersedia"}.`}
+      >
+        <ResponsiveContainer width="100%" height={230}>
+          <BarChart
+            data={sliced}
+            layout="vertical"
+            margin={{ top: 4, right: 12, left: 4, bottom: 4 }}
+          >
+            <XAxis type="number" tickFormatter={fmtAxis} tick={{ fontSize: 11 }} />
+            <YAxis
+              type="category"
+              dataKey="label"
+              width={104}
+              tick={{ fontSize: 12 }}
+            />
+            <Tooltip formatter={(value) => [fmtFull.format(value), "Review"]} />
+            <Bar
+              dataKey="reviewCount"
+              name="Review"
+              barSize={20}
+              radius={[0, 6, 6, 0]}
+              isAnimationActive={false}
+            >
+              {sliced.map((d) => (
+                <Cell
+                  key={d.category}
+                  fill={
+                    riskyCategory && d.category === riskyCategory.category
+                      ? BAR_RISK
+                      : BAR_DEFAULT
+                  }
+                />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </>
+  );
+}
