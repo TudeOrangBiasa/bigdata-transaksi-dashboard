@@ -756,9 +756,6 @@ export default function App() {
         className="sticky top-0 z-40 border-b border-border bg-background/95 shadow-sm backdrop-blur"
       >
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-2 sm:px-5">
-          <span className="hidden shrink-0 text-sm font-bold text-primary md:inline">
-            Sentimen Tokopedia
-          </span>
           <div ref={navLinksRef} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto sm:gap-1">
             {SECTIONS.map((section) => (
               <a
@@ -803,9 +800,6 @@ export default function App() {
             <h1 className="text-2xl font-bold leading-tight">
               Dashboard Sentimen Review Tokopedia
             </h1>
-            <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-              Ringkasan kepuasan pembeli dan prioritas perbaikan produk.
-            </p>
           </div>
           {!error && (
             <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{healthText}</p>
@@ -964,7 +958,7 @@ export default function App() {
 
         <main id="konten-utama" tabIndex={-1} className="pb-2 pt-4">
           {loading && !summary && (
-            <div role="status" aria-label="Memuat agregasi review dari MongoDB" className="pt-2">
+            <div role="status" aria-label="Memuat ringkasan review" className="pt-2">
               <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3" aria-hidden="true">
                 {[0, 1, 2].map((i) => (
                   <Card key={i} className="h-[144px] rounded-2xl shadow-sm">
@@ -1109,13 +1103,6 @@ export default function App() {
                   <p className="mt-2 text-sm tabular-nums leading-relaxed">
                     Rata-rata rating {fmt1(summary.avgRating)} / 5 dari {fmtFull.format(summary.distinctProducts)} produk
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    {peak ? (
-                      <>Puncak: {peak.period} ({fmtFull.format(peak.reviewCount)} review)</>
-                    ) : (
-                      "Belum ada puncak review untuk filter ini."
-                    )}
-                  </p>
                 </CardContent>
               </Card>
             </section>
@@ -1248,7 +1235,7 @@ export default function App() {
                 </p>
                 <Table
                   tabIndex={0}
-                  aria-label="Tabel produk paling banyak direview, geser ke samping di layar kecil"
+                  aria-label="Tabel produk, geser ke samping di layar kecil"
                   className="w-full min-w-[640px] text-sm"
                 >
                     <TableHeader>
@@ -1385,9 +1372,6 @@ export default function App() {
                 <CardTitle>
                   <h2>Tindak Lanjut Saya</h2>
                 </CardTitle>
-                <CardDescription>
-                  Daftar produk dan kategori yang Anda tandai untuk dicek ulang.
-                </CardDescription>
               </CardHeader>
               <CardContent>
               {annotationGuideOnly ? (
@@ -1436,7 +1420,6 @@ export default function App() {
                     type="search"
                     value={annotationQuery}
                     onChange={(e) => { setAnnotationQuery(e.target.value); setAnnotationPage(1); }}
-                    placeholder="Kata kunci catatan"
                     className="min-h-[44px] w-full px-2.5 font-normal"
                   />
                 </div>
@@ -1448,7 +1431,7 @@ export default function App() {
               </div>
               {annotationPanel.length === 0 ? (
                 <p className="py-4 text-sm text-muted-foreground">
-                  Belum ada catatan yang cocok. Gunakan tombol Tandai pada tabel produk atau daftar kategori untuk membuat catatan pertama.
+                  Belum ada catatan yang cocok.
                 </p>
               ) : (
                 <ul>
