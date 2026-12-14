@@ -244,6 +244,26 @@ Ekspor CSV satu halaman produk dengan parameter yang sama persis seperti `/api/p
 
 Penyebab rating rendah yang paling sering muncul dari field `badReasons` pada review rating 1 sampai 2, beserta pangsa terhadap seluruh review rating rendah dalam filter yang sama. Backend mengurai alasan gabungan seperti "Kualitas barang bermasalah, Kemasan tidak aman" menjadi dua alasan terpisah saat import.
 
+### CRUD preset filter dan anotasi
+
+Dua resource milik pengguna hidup pada koleksi sampingan `saved_filters` dan `annotations` di database yang sama, terpisah dari dataset terverifikasi `products` dan `reviews` yang hanya dibaca. Importer hanya mengosongkan dua koleksi dataset, sehingga menjalankan ulang import tidak menghapus preset dan anotasi. Dashboard belum memiliki autentikasi, jadi pemilik tunggal diturunkan server dari variabel lingkungan `DASHBOARD_OWNER_ID` dengan bawaan `dashboard-owner`. Client dilarang mengirim `ownerId`, dan field asing pada body ditolak. Semua endpoint tulis memakai body JSON dengan batas 16kb dan galat berbentuk `{ error, fields }`. Kode statusnya konsisten, yaitu 201 untuk buat, 200 untuk ambil dan ubah, 204 untuk hapus, 400 untuk bentuk request salah, 404 untuk tidak ditemukan atau bukan milik pemilik, 409 untuk duplikat nama preset atau target anotasi, dan 422 khusus untuk target anotasi yang bentuknya valid tetapi tidak ditemukan di dataset terverifikasi.
+
+| Metode dan path | Fungsi |
+| --- | --- |
+| `GET /api/saved-filters` | Daftar preset filter milik pemilik dengan search nama, sort `createdAt_desc` atau `name_asc`, serta pagination yang sama seperti `/api/products` |
+| `POST /api/saved-filters` | Membuat preset dari `{ name, filters: { category, year, granularity, sort } }`. Nama dipangkas 1 sampai 60 karakter dan unik per pemilik tanpa peduli huruf besar kecil |
+| `GET /api/saved-filters/:id` | Mengambil satu preset |
+| `PATCH /api/saved-filters/:id` | Mengubah nama dan atau filters preset dengan warisan nilai yang tidak dikirim |
+| `DELETE /api/saved-filters/:id` | Menghapus preset |
+| `GET /api/annotations` | Daftar anotasi dengan filter `targetType`, `status`, `isWatched`, `targetKeys`, dan pencarian `q` pada catatan maksimal 200 karakter |
+| `GET /api/annotations/export.csv` | Ekspor CSV satu halaman anotasi mengikuti filter daftar yang sama, dengan label terbaca produk atau kategori |
+| `POST /api/annotations` | Membuat anotasi untuk satu produk atau kategori. Target harus ditemukan di dataset terverifikasi dan tepat satu anotasi berlaku per target |
+| `GET /api/annotations/:id` | Mengambil satu anotasi |
+| `PATCH /api/annotations/:id` | Mengubah `status`, `isWatched`, dan `note`. Target tidak dapat diubah sesudah dibuat |
+| `DELETE /api/annotations/:id` | Menghapus anotasi |
+
+Status anotasi adalah enum `perlu_dicek`, `dipantau`, atau `selesai`. `isWatched` menandai pantauan pada dokumen yang sama, bukan koleksi tersendiri. Catatan dibatasi 500 karakter sesudah pangkasan.
+
 ## Fitur dashboard
 
 - Kartu ringkasan: total review, rata-rata rating, persentase sentimen positif dari review terklasifikasi, dan jumlah review rating rendah.

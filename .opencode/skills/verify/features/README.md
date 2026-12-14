@@ -46,3 +46,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Tabel produk teratas](./tabel-produk.md) covers the top-products table order, values, and price formatting.
 - [Navigasi bagian dan reset filter](./navigasi-dan-reset.md) covers the sticky section navigation, active-section marker, back-to-top button, filter reset and chips, and filter state in the URL.
 - [Daftar produk dengan search dan pagination](./daftar-produk.md) covers the paginated products endpoint, its allowlisted sorting, fail-closed validation, and same-page CSV export.
+- [CRUD preset filter dan anotasi pengguna](./crud-pengguna.md) covers the saved-filter and annotation write API, its validation and status codes, CSV export, and the invariant that verified dataset counts never move.

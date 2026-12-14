@@ -1,0 +1,40 @@
+# CRUD preset filter dan anotasi pengguna
+
+Preset filter dan anotasi adalah data milik pengguna pada koleksi sampingan yang bisa dibuat, dibaca, diubah, dan dihapus lewat API, sementara dataset terverifikasi produk dan review hanya dibaca dan angkanya tidak berubah oleh siklus tulis mana pun.
+
+## Sub-features
+
+- `saved-filters-crud` creates, reads, updates, lists, and deletes filter presets owned by the server-derived owner.
+- `annotations-crud` creates, reads, updates, lists, and deletes one annotation per product or category target.
+- `crud-validation` rejects unknown fields, client-sent ownerId, immutable target changes, and invalid enum or length values with field errors.
+- `annotations-export` downloads exactly the current filtered annotation page as quoted CSV.
+
+## How to get to it (user POV)
+
+- Use `POST`, `GET`, `PATCH`, and `DELETE` on `/api/saved-filters` and `/api/annotations` with JSON bodies.
+- The frontend surface for these endpoints arrives in a later PR stacked on this backend. Until then this feature is verified through curl against the API directly.
+- Use `GET /api/annotations/export.csv` with the same list parameters to download the current page.
+
+## Driving it with bb browser-automation and curl
+
+Preconditions:
+
+- Server healthy at `http://localhost:4020` per the Doctor check in SKILL.md, with baseline `/api/health` counts recorded before any write.
+- The local database is the verification database for this run. Delete every test document this recipe creates before finishing.
+
+- **Create a preset.** Run `curl -s -X POST http://localhost:4020/api/saved-filters -H 'Content-Type: application/json' -d '{"name":"Baku Elektronik 2025","filters":{"category":"elektronik","year":"2025","granularity":"month","sort":"reviewCount_desc"}}'`. Expect 201 with the stored filters and server timestamps.
+- **Reject duplicates and foreign fields.** Repeat the same name in different letter case and expect 409. Post with an extra field or a client-sent `ownerId` and expect 400 naming the field.
+- **Update and read back.** Patch the preset name, expect 200 with the new name and unchanged filters, then `GET /api/saved-filters/:id` returns the same document.
+- **Create annotations.** Post one annotation for a real productId from `/api/products?page=1&pageSize=1` and one for category `elektronik`, both 201. Repeating either target returns 409. A well-formed but unknown productId returns 422.
+- **Reject target mutation.** Patch an annotation with a different `targetKey` and expect 400. Patch only `status` to `selesai` and expect 200 with the target unchanged.
+- **List and export.** List `GET /api/annotations?targetType=product&targetKeys=<productId>` and confirm exactly the created annotation. Download `GET /api/annotations/export.csv?targetType=product` and confirm header plus rows match the JSON page for the same parameters, including a note containing a comma and a quote surviving CSV parsing.
+- **Delete and re-read.** Delete the preset and both annotations expecting 204 each, then GET each id expecting 404. Re-run `/api/health` and `/api/summary` and confirm both equal the baseline recorded at the start.
+- **Proof.** Save the create, duplicate, patch, and 422 responses plus the CSV download under `artifacts/verify/crud-pengguna/` with the failing and succeeding status codes recorded in the file names or a sibling summary.
+
+## Gotchas
+
+- A 404 deliberately covers both missing documents and documents owned by someone else, so existence never leaks across owners. With the single default owner both cases look identical locally.
+- Annotation target existence is checked against the verified dataset only at creation. Deleting or re-importing products afterwards does not cascade into annotations, and importer runs only clear `products` and `reviews`.
+- `targetKeys` on the list endpoint requires a valid `targetType` in the same request. Product keys must be numeric and category keys must be slugs.
+- Unique indexes are created idempotently before the first user-collection operation. A duplicate-key failure from MongoDB is translated to 409 in exactly one place per resource.
+- Test documents use clearly named values starting with `Baku`. Never verify CRUD against a production deployment database, and always delete what the recipe created.

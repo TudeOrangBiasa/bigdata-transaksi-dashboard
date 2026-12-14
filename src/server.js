@@ -18,10 +18,15 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { ObjectId } from "mongodb";
 import {
   getDb,
   PRODUCTS_COLLECTION,
   REVIEWS_COLLECTION,
+  SAVED_FILTERS_COLLECTION,
+  ANNOTATIONS_COLLECTION,
+  OWNER_ID,
+  ensureUserIndexes,
 } from "./db.js";
 
 const PORT = Number(process.env.PORT || 4020);
@@ -63,6 +68,13 @@ const app = express();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(here, "..", "dist");
 app.use(express.static(distDir));
+app.use(express.json({ limit: "16kb" }));
+app.use((err, _req, res, next) => {
+  if (err && err.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Body JSON tidak valid", fields: {} });
+  }
+  return next(err);
+});
 
 function buildReviewMatch(query) {
   const match = {};
@@ -213,6 +225,227 @@ function mapProductRow(r) {
 function csvCell(value) {
   const text = value === null || value === undefined ? "" : String(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+let userIndexesPromise = null;
+async function getUserDb() {
+  const db = await getDb();
+  if (!userIndexesPromise) userIndexesPromise = ensureUserIndexes(db);
+  await userIndexesPromise;
+  return db;
+}
+
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function collectUnknown(body, allowed, fields, prefix = "") {
+  for (const key of Object.keys(body)) {
+    if (!allowed.includes(key)) fields[prefix + key] = "field tidak dikenal";
+  }
+}
+
+function sendValidation(res, fields) {
+  return res.status(400).json({ error: "Validasi gagal", fields });
+}
+
+function parseUserListParams(query, { sorts, defaultSort, qMax, allowIsWatched = false, allowTarget = false }) {
+  const fields = {};
+  const qRaw = typeof query.q === "string" ? query.q.trim() : "";
+  if (qRaw.length > qMax) fields.q = `q maksimal ${qMax} karakter`;
+  const sort = typeof query.sort === "string" && query.sort ? query.sort : defaultSort;
+  if (!(sort in sorts)) fields.sort = "sort tidak dikenal";
+  let page = 1;
+  let pageSize = 10;
+  if (query.page !== undefined) {
+    if (!/^\d+$/.test(String(query.page)) || Number(query.page) < 1) fields.page = "page minimal 1";
+    else page = Number(query.page);
+  }
+  if (query.pageSize !== undefined) {
+    const n = Number(query.pageSize);
+    if (!/^\d+$/.test(String(query.pageSize)) || n < 1 || n > 100) fields.pageSize = "pageSize antara 1 sampai 100";
+    else pageSize = n;
+  }
+  const extra = {};
+  if (allowIsWatched && query.isWatched !== undefined) {
+    if (query.isWatched === "true") extra.isWatched = true;
+    else if (query.isWatched === "false") extra.isWatched = false;
+    else fields.isWatched = "isWatched harus true atau false";
+  }
+  if (allowTarget) {
+    if (query.targetType !== undefined) {
+      if (query.targetType === "product" || query.targetType === "category") extra.targetType = query.targetType;
+      else fields.targetType = "targetType harus product atau category";
+    }
+    if (query.status !== undefined) {
+      if (["perlu_dicek", "dipantau", "selesai"].includes(query.status)) extra.status = query.status;
+      else fields.status = "status tidak dikenal";
+    }
+    if (typeof query.targetKeys === "string" && query.targetKeys.trim()) {
+      const parts = query.targetKeys.split(",").map((s) => s.trim()).filter(Boolean);
+      if (extra.targetType === "product") {
+        if (parts.every((p) => /^\d+$/.test(p))) extra.targetKeys = parts.map(Number);
+        else fields.targetKeys = "targetKeys produk harus berupa daftar productId numerik";
+      } else if (extra.targetType === "category") {
+        if (parts.every((p) => /^[a-z0-9_]+$/.test(p))) extra.targetKeys = parts;
+        else fields.targetKeys = "targetKeys kategori harus slug";
+      } else {
+        fields.targetKeys = "targetKeys membutuhkan targetType";
+      }
+    }
+  }
+  return { fields, params: { q: escapeRegExp(qRaw), sort, page, pageSize, ...extra } };
+}
+
+function validateSavedFilterValues(filters, fields) {
+  if (filters.category !== undefined) {
+    if (typeof filters.category !== "string" || !/^[a-z0-9_]*$/.test(filters.category.trim())) {
+      fields["filters.category"] = "category harus slug huruf kecil, angka, atau garis bawah, atau kosong";
+    }
+  }
+  if (filters.year !== undefined) {
+    if (typeof filters.year !== "string" || !(filters.year.trim() === "" || /^\d{4}$/.test(filters.year.trim()))) {
+      fields["filters.year"] = "year harus empat digit atau kosong";
+    }
+  }
+  if (filters.granularity !== undefined && !["month", "year"].includes(filters.granularity)) {
+    fields["filters.granularity"] = "granularity harus month atau year";
+  }
+  if (filters.sort !== undefined) {
+    if (typeof filters.sort !== "string" || !(filters.sort === "" || filters.sort in PRODUCT_SORTS)) {
+      fields["filters.sort"] = "sort tidak dikenal";
+    }
+  }
+}
+
+function parseSavedFilterBody(body, { partial = false } = {}) {
+  const fields = {};
+  if (!isPlainObject(body)) {
+    return { fields: { body: "body harus berupa objek JSON" }, value: null };
+  }
+  collectUnknown(body, ["name", "filters"], fields);
+  if (body.ownerId !== undefined) fields.ownerId = "ownerId diturunkan server, tidak boleh dikirim client";
+  let name;
+  if (!partial || "name" in body) {
+    if (typeof body.name !== "string" || body.name.trim().length < 1 || body.name.trim().length > 60) {
+      fields.name = "name harus teks 1 sampai 60 karakter";
+    } else {
+      name = body.name.trim();
+    }
+  }
+  let filtersPatch;
+  if (!partial || "filters" in body) {
+    const f = body.filters === undefined ? {} : body.filters;
+    if (!isPlainObject(f)) {
+      fields.filters = "filters harus berupa objek";
+    } else {
+      collectUnknown(f, ["category", "year", "granularity", "sort"], fields, "filters.");
+      validateSavedFilterValues(
+        {
+          category: f.category,
+          year: f.year,
+          granularity: f.granularity,
+          sort: f.sort,
+        },
+        fields,
+      );
+      filtersPatch = {
+        ...(f.category !== undefined ? { category: f.category.trim() } : {}),
+        ...(f.year !== undefined ? { year: f.year.trim() } : {}),
+        ...(f.granularity !== undefined ? { granularity: f.granularity } : {}),
+        ...(f.sort !== undefined ? { sort: f.sort } : {}),
+      };
+    }
+  }
+  if (partial && !("name" in body) && !("filters" in body)) {
+    fields.body = "minimal satu field harus dikirim";
+  }
+  const value = { name, filtersPatch };
+  return { fields, value };
+}
+
+function parseTargetKey(targetType, raw, fields) {
+  if (targetType === "product") {
+    if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return raw;
+    if (typeof raw === "string" && /^\d+$/.test(raw.trim()) && Number(raw) > 0) return Number(raw);
+    fields.targetKey = "targetKey produk harus productId numerik positif";
+    return null;
+  }
+  if (targetType === "category") {
+    if (typeof raw === "string" && /^[a-z0-9_]+$/.test(raw.trim())) return raw.trim();
+    fields.targetKey = "targetKey kategori harus slug";
+    return null;
+  }
+  return null;
+}
+
+function parseAnnotationBody(body, { partial = false } = {}) {
+  const fields = {};
+  if (!isPlainObject(body)) {
+    return { fields: { body: "body harus berupa objek JSON" }, value: null };
+  }
+  const allowed = partial
+    ? ["status", "isWatched", "note", "targetType", "targetKey"]
+    : ["targetType", "targetKey", "status", "isWatched", "note"];
+  collectUnknown(body, allowed, fields);
+  if (body.ownerId !== undefined) fields.ownerId = "ownerId diturunkan server, tidak boleh dikirim client";
+  if (partial && ("targetType" in body || "targetKey" in body)) {
+    if ("targetType" in body) fields.targetType = "target tidak dapat diubah";
+    if ("targetKey" in body) fields.targetKey = "target tidak dapat diubah";
+  }
+  const value = {};
+  if (!partial) {
+    if (!["product", "category"].includes(body.targetType)) {
+      fields.targetType = "targetType harus product atau category";
+    } else {
+      value.targetType = body.targetType;
+      const key = parseTargetKey(body.targetType, body.targetKey, fields);
+      if (key !== null) value.targetKey = key;
+    }
+  }
+  if (!partial || "status" in body) {
+    if (!["perlu_dicek", "dipantau", "selesai"].includes(body.status)) {
+      fields.status = "status harus perlu_dicek, dipantau, atau selesai";
+    } else {
+      value.status = body.status;
+    }
+  }
+  if ("isWatched" in body) {
+    if (typeof body.isWatched !== "boolean") fields.isWatched = "isWatched harus boolean";
+    else value.isWatched = body.isWatched;
+  } else if (!partial) {
+    value.isWatched = false;
+  }
+  if ("note" in body) {
+    if (typeof body.note !== "string" || body.note.trim().length > 500) {
+      fields.note = "note maksimal 500 karakter";
+    } else {
+      value.note = body.note.trim();
+    }
+  } else if (!partial) {
+    value.note = "";
+  }
+  if (partial && !("status" in body) && !("isWatched" in body) && !("note" in body)) {
+    fields.body = "minimal satu field harus dikirim";
+  }
+  return { fields, value };
+}
+
+function parseObjectId(req, res) {
+  const id = req.params.id;
+  if (!ObjectId.isValid(id)) {
+    sendValidation(res, { id: "format id tidak valid" });
+    return null;
+  }
+  return new ObjectId(id);
+}
+
+function sendDuplicate(res, message) {
+  return res.status(409).json({ error: message, fields: {} });
+}
+
+function isDuplicateKey(err) {
+  return err && err.code === 11000;
 }
 
 app.get("/api/health", async (_req, res) => {
@@ -580,6 +813,302 @@ app.get("/api/products/export.csv", async (req, res) => {
       `attachment; filename="products-page-${params.page}.csv"`,
     );
     return res.status(200).send(body);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+const SAVED_FILTER_SORTS = {
+  createdAt_desc: { createdAt: -1, _id: 1 },
+  name_asc: { nameLower: 1, _id: 1 },
+};
+
+app.get("/api/saved-filters", async (req, res) => {
+  try {
+    const { fields, params } = parseUserListParams(req.query, {
+      sorts: SAVED_FILTER_SORTS,
+      defaultSort: "createdAt_desc",
+      qMax: 60,
+    });
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getUserDb();
+    const match = { ownerId: OWNER_ID };
+    if (params.q) match.name = { $regex: params.q, $options: "i" };
+    const [facet] = await aggregate(SAVED_FILTERS_COLLECTION, [
+      { $match: match },
+      { $sort: SAVED_FILTER_SORTS[params.sort] },
+      {
+        $facet: {
+          rows: [
+            { $skip: (params.page - 1) * params.pageSize },
+            { $limit: params.pageSize },
+          ],
+          totalCount: [{ $count: "n" }],
+        },
+      },
+    ]);
+    const total = facet.totalCount[0]?.n || 0;
+    return res.json({
+      data: facet.rows,
+      total,
+      page: params.page,
+      pageSize: params.pageSize,
+      totalPages: total > 0 ? Math.ceil(total / params.pageSize) : 0,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/saved-filters", async (req, res) => {
+  try {
+    const { fields, value } = parseSavedFilterBody(req.body || {});
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getUserDb();
+    const now = new Date();
+    const doc = {
+      ownerId: OWNER_ID,
+      name: value.name,
+      nameLower: value.name.toLowerCase(),
+      filters: {
+        category: "",
+        year: "",
+        granularity: "month",
+        sort: "",
+        ...(value.filtersPatch || {}),
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    const inserted = await db.collection(SAVED_FILTERS_COLLECTION).insertOne(doc);
+    doc._id = inserted.insertedId;
+    return res.status(201).json(doc);
+  } catch (err) {
+    if (isDuplicateKey(err)) return sendDuplicate(res, "Nama preset sudah dipakai pemilik ini");
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/saved-filters/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const db = await getUserDb();
+    const doc = await db.collection(SAVED_FILTERS_COLLECTION).findOne({ _id: oid, ownerId: OWNER_ID });
+    if (!doc) return res.status(404).json({ error: "Preset tidak ditemukan", fields: {} });
+    return res.json(doc);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch("/api/saved-filters/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const { fields, value } = parseSavedFilterBody(req.body || {}, { partial: true });
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getUserDb();
+    const existing = await db.collection(SAVED_FILTERS_COLLECTION).findOne({ _id: oid, ownerId: OWNER_ID });
+    if (!existing) return res.status(404).json({ error: "Preset tidak ditemukan", fields: {} });
+    const set = { updatedAt: new Date() };
+    if (value.name !== undefined) {
+      set.name = value.name;
+      set.nameLower = value.name.toLowerCase();
+    }
+    if (value.filtersPatch) {
+      set.filters = { ...existing.filters, ...value.filtersPatch };
+    }
+    await db.collection(SAVED_FILTERS_COLLECTION).updateOne({ _id: oid, ownerId: OWNER_ID }, { $set: set });
+    const updated = await db.collection(SAVED_FILTERS_COLLECTION).findOne({ _id: oid, ownerId: OWNER_ID });
+    return res.json(updated);
+  } catch (err) {
+    if (isDuplicateKey(err)) return sendDuplicate(res, "Nama preset sudah dipakai pemilik ini");
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/saved-filters/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const db = await getUserDb();
+    const result = await db.collection(SAVED_FILTERS_COLLECTION).deleteOne({ _id: oid, ownerId: OWNER_ID });
+    if (result.deletedCount === 0) return res.status(404).json({ error: "Preset tidak ditemukan", fields: {} });
+    return res.status(204).end();
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+const ANNOTATION_SORTS = {
+  updatedAt_desc: { updatedAt: -1, _id: 1 },
+  createdAt_desc: { createdAt: -1, _id: 1 },
+  status_asc: { status: 1, _id: 1 },
+};
+
+function annotationMatch(params) {
+  const match = { ownerId: OWNER_ID };
+  if (params.targetType) match.targetType = params.targetType;
+  if (params.status) match.status = params.status;
+  if (params.isWatched !== undefined) match.isWatched = params.isWatched;
+  if (params.targetKeys) match.targetKey = { $in: params.targetKeys };
+  if (params.q) match.note = { $regex: params.q, $options: "i" };
+  return match;
+}
+
+app.get("/api/annotations", async (req, res) => {
+  try {
+    const { fields, params } = parseUserListParams(req.query, {
+      sorts: ANNOTATION_SORTS,
+      defaultSort: "updatedAt_desc",
+      qMax: 200,
+      allowIsWatched: true,
+      allowTarget: true,
+    });
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    await getUserDb();
+    const [facet] = await aggregate(ANNOTATIONS_COLLECTION, [
+      { $match: annotationMatch(params) },
+      { $sort: ANNOTATION_SORTS[params.sort] },
+      {
+        $facet: {
+          rows: [
+            { $skip: (params.page - 1) * params.pageSize },
+            { $limit: params.pageSize },
+          ],
+          totalCount: [{ $count: "n" }],
+        },
+      },
+    ]);
+    const total = facet.totalCount[0]?.n || 0;
+    return res.json({
+      data: facet.rows,
+      total,
+      page: params.page,
+      pageSize: params.pageSize,
+      totalPages: total > 0 ? Math.ceil(total / params.pageSize) : 0,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/annotations/export.csv", async (req, res) => {
+  try {
+    const { fields, params } = parseUserListParams(req.query, {
+      sorts: ANNOTATION_SORTS,
+      defaultSort: "updatedAt_desc",
+      qMax: 200,
+      allowIsWatched: true,
+      allowTarget: true,
+    });
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getUserDb();
+    const rows = await aggregate(ANNOTATIONS_COLLECTION, [
+      { $match: annotationMatch(params) },
+      { $sort: ANNOTATION_SORTS[params.sort] },
+      { $skip: (params.page - 1) * params.pageSize },
+      { $limit: params.pageSize },
+    ]);
+    const productIds = [...new Set(rows.filter((r) => r.targetType === "product").map((r) => r.targetKey))];
+    const products = productIds.length
+      ? await db.collection(PRODUCTS_COLLECTION).find({ productId: { $in: productIds } }, { projection: { productId: 1, name: 1 } }).toArray()
+      : [];
+    const nameByProduct = new Map(products.map((p) => [p.productId, p.name]));
+    const header = ["targetType", "targetKey", "label", "status", "isWatched", "note", "createdAt", "updatedAt"];
+    const lines = rows.map((r) => {
+      const label =
+        r.targetType === "product"
+          ? nameByProduct.get(r.targetKey) || ""
+          : categoryLabel(r.targetKey);
+      const values = [
+        r.targetType,
+        r.targetKey,
+        label,
+        r.status,
+        r.isWatched,
+        r.note || "",
+        r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
+        r.updatedAt instanceof Date ? r.updatedAt.toISOString() : r.updatedAt,
+      ];
+      return values.map(csvCell).join(",");
+    });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="annotations-page-${params.page}.csv"`);
+    return res.status(200).send([header.join(","), ...lines].join("\n") + "\n");
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/annotations", async (req, res) => {
+  try {
+    const { fields, value } = parseAnnotationBody(req.body || {});
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getUserDb();
+    if (value.targetType === "product") {
+      const found = await db.collection(PRODUCTS_COLLECTION).findOne(
+        { productId: value.targetKey },
+        { projection: { _id: 1 } },
+      );
+      if (!found) {
+        return res.status(422).json({ error: "Target tidak ditemukan di dataset terverifikasi", fields: { targetKey: "tidak ditemukan" } });
+      }
+    } else if (!(value.targetKey in CATEGORY_LABELS)) {
+      return res.status(422).json({ error: "Target tidak ditemukan di dataset terverifikasi", fields: { targetKey: "tidak ditemukan" } });
+    }
+    const now = new Date();
+    const doc = { ownerId: OWNER_ID, ...value, createdAt: now, updatedAt: now };
+    const inserted = await db.collection(ANNOTATIONS_COLLECTION).insertOne(doc);
+    doc._id = inserted.insertedId;
+    return res.status(201).json(doc);
+  } catch (err) {
+    if (isDuplicateKey(err)) return sendDuplicate(res, "Target ini sudah punya anotasi, gunakan ubah");
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/annotations/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const db = await getUserDb();
+    const doc = await db.collection(ANNOTATIONS_COLLECTION).findOne({ _id: oid, ownerId: OWNER_ID });
+    if (!doc) return res.status(404).json({ error: "Anotasi tidak ditemukan", fields: {} });
+    return res.json(doc);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch("/api/annotations/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const { fields, value } = parseAnnotationBody(req.body || {}, { partial: true });
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getUserDb();
+    const result = await db.collection(ANNOTATIONS_COLLECTION).updateOne(
+      { _id: oid, ownerId: OWNER_ID },
+      { $set: { ...value, updatedAt: new Date() } },
+    );
+    if (result.matchedCount === 0) return res.status(404).json({ error: "Anotasi tidak ditemukan", fields: {} });
+    const updated = await db.collection(ANNOTATIONS_COLLECTION).findOne({ _id: oid, ownerId: OWNER_ID });
+    return res.json(updated);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/annotations/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const db = await getUserDb();
+    const result = await db.collection(ANNOTATIONS_COLLECTION).deleteOne({ _id: oid, ownerId: OWNER_ID });
+    if (result.deletedCount === 0) return res.status(404).json({ error: "Anotasi tidak ditemukan", fields: {} });
+    return res.status(204).end();
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
