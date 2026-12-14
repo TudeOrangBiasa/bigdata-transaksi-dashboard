@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -16,15 +16,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -38,17 +29,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -69,6 +49,45 @@ function prefetchCharts() {
   chartsPrefetched = true;
   loadCharts().catch(() => {
     chartsPrefetched = false;
+  });
+}
+
+const loadAnnotationDialog = () => import("@/components/annotation-dialog");
+const AnnotationDialog = lazy(() =>
+  loadAnnotationDialog().then((m) => ({ default: m.AnnotationDialog })),
+);
+let annotationDialogPrefetched = false;
+function prefetchAnnotationDialog() {
+  if (annotationDialogPrefetched) return;
+  annotationDialogPrefetched = true;
+  loadAnnotationDialog().catch(() => {
+    annotationDialogPrefetched = false;
+  });
+}
+
+const loadConfirmDialog = () => import("@/components/confirm-dialog");
+const ConfirmDialog = lazy(() =>
+  loadConfirmDialog().then((m) => ({ default: m.ConfirmDialog })),
+);
+let confirmDialogPrefetched = false;
+function prefetchConfirmDialog() {
+  if (confirmDialogPrefetched) return;
+  confirmDialogPrefetched = true;
+  loadConfirmDialog().catch(() => {
+    confirmDialogPrefetched = false;
+  });
+}
+
+const loadAnnotationPanel = () => import("@/components/annotation-panel");
+const AnnotationPanel = lazy(() =>
+  loadAnnotationPanel().then((m) => ({ default: m.AnnotationPanel })),
+);
+let annotationPanelPrefetched = false;
+function prefetchAnnotationPanel() {
+  if (annotationPanelPrefetched) return;
+  annotationPanelPrefetched = true;
+  loadAnnotationPanel().catch(() => {
+    annotationPanelPrefetched = false;
   });
 }
 
@@ -561,6 +580,15 @@ export default function App() {
     });
   }
 
+  async function runConfirmedAction(dialog) {
+    setConfirmDialog(null);
+    try {
+      await dialog.onConfirm();
+    } catch {
+      setActionMessage("Tindakan gagal. Coba lagi.");
+    }
+  }
+
   // Filter ikut URL sebagai query string agar tautan terfilter bisa dibagikan
   // dan refresh tidak kehilangan pilihan. replaceState dipakai supaya riwayat
   // tombol Back browser tidak menumpuk setiap kali filter diganti.
@@ -769,10 +797,25 @@ export default function App() {
                 }
                 onClick={() => setActiveSectionId(section.id)}
                 onMouseEnter={
-                  section.id === "tren-kategori" ? prefetchCharts : undefined
+                  section.id === "tren-kategori"
+                    ? prefetchCharts
+                    : section.id === "catatan-pengguna"
+                      ? prefetchAnnotationPanel
+                      : undefined
                 }
                 onFocus={
-                  section.id === "tren-kategori" ? prefetchCharts : undefined
+                  section.id === "tren-kategori"
+                    ? prefetchCharts
+                    : section.id === "catatan-pengguna"
+                      ? prefetchAnnotationPanel
+                      : undefined
+                }
+                onTouchStart={
+                  section.id === "tren-kategori"
+                    ? prefetchCharts
+                    : section.id === "catatan-pengguna"
+                      ? prefetchAnnotationPanel
+                      : undefined
                 }
                 className={navLinkClass(section.id)}
               >
@@ -938,7 +981,7 @@ export default function App() {
               {savedPresets.map((p) => (
                 <span key={p._id} className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border bg-background py-1 pl-3 pr-1 text-sm">
                   <Button type="button" variant="ghost" onClick={() => applyPreset(p)} className="min-h-[44px] px-1 font-medium text-foreground">{p.name}</Button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => askDeletePreset(p)} aria-label={"Hapus tampilan " + p.name} className="min-h-[44px] min-w-[44px] rounded-full text-lg font-bold text-muted-foreground">×</Button>
+                  <Button type="button" variant="ghost" size="icon" onMouseEnter={prefetchConfirmDialog} onFocus={prefetchConfirmDialog} onTouchStart={prefetchConfirmDialog} onClick={() => askDeletePreset(p)} aria-label={"Hapus tampilan " + p.name} className="min-h-[44px] min-w-[44px] rounded-full text-lg font-bold text-muted-foreground">×</Button>
                 </span>
               ))}
             </div>
@@ -1181,6 +1224,9 @@ export default function App() {
                           <Button
                             type="button"
                             variant="ghost"
+                            onMouseEnter={prefetchAnnotationDialog}
+                            onFocus={prefetchAnnotationDialog}
+                            onTouchStart={prefetchAnnotationDialog}
                             onClick={() => openAnnotationForm({ targetType: "category", targetKey: d.category, targetLabel: d.label, existing: annotationsByCategory[d.category] })}
                             className="min-h-[44px] shrink-0 px-2 text-sm font-semibold text-primary"
                           >
@@ -1299,6 +1345,9 @@ export default function App() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                onMouseEnter={prefetchAnnotationDialog}
+                                onFocus={prefetchAnnotationDialog}
+                                onTouchStart={prefetchAnnotationDialog}
                                 onClick={() => openAnnotationForm({ targetType: "product", targetKey: r.productId, targetLabel: r.productName, existing: annotationsByProduct[r.productId] })}
                                 className="min-h-[44px] px-2.5 text-sm font-semibold text-primary"
                               >
@@ -1380,139 +1429,41 @@ export default function App() {
 
         {summary && (
           <section id="catatan-pengguna" className="mb-6 scroll-mt-20">
-            <Card className="rounded-2xl shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle>
-                  <h2>Tindak Lanjut Saya</h2>
-                </CardTitle>
-                <CardDescription>
-                  Daftar produk dan kategori yang Anda tandai untuk dicek ulang.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-              {annotationGuideOnly ? (
-                <p className="py-4 text-sm leading-relaxed text-muted-foreground">
-                  Belum ada yang ditandai.{" "}
-                  <a
-                    href="#produk-penyebab"
-                    className="font-semibold text-primary underline-offset-4 hover:underline"
-                  >
-                    Pilih produk atau kategori untuk ditandai
-                  </a>{" "}
-                  di bagian Produk dan Keluhan.
-                </p>
-              ) : (
-                <>
-              <div className="mb-4 flex flex-wrap items-center gap-2">
-                {annotationStatusChips.map((chip) => (
-                  <Button
-                    key={chip.value || "semua"}
-                    type="button"
-                    variant={annotationStatus === chip.value ? "default" : "outline"}
-                    aria-pressed={annotationStatus === chip.value}
-                    onClick={() => {
-                      setAnnotationStatus(annotationStatus === chip.value ? "" : chip.value);
-                      setAnnotationPage(1);
-                    }}
-                    className="min-h-[44px] px-3 text-sm tabular-nums"
-                  >
-                    {chip.label} · {fmtFull.format(chip.count)}
-                  </Button>
-                ))}
-                <div className="flex min-h-[44px] items-center gap-2 px-2 text-sm font-semibold text-foreground">
-                  <Checkbox
-                    id="annotation-watched-only"
-                    checked={annotationWatchedOnly}
-                    onCheckedChange={(checked) => { setAnnotationWatchedOnly(checked === true); setAnnotationPage(1); }}
-                  />
-                  <Label htmlFor="annotation-watched-only" className="inline-flex min-h-[44px] cursor-pointer items-center">Hanya yang dipantau</Label>
-                </div>
-              </div>
-              <div className="mb-3 flex flex-wrap items-end gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-semibold text-foreground sm:max-w-sm">
-                  <Label htmlFor="annotation-search">Cari catatan</Label>
-                  <Input
-                    id="annotation-search"
-                    type="search"
-                    value={annotationQuery}
-                    onChange={(e) => { setAnnotationQuery(e.target.value); setAnnotationPage(1); }}
-                    placeholder="Kata kunci catatan"
-                    className="min-h-[44px] w-full px-2.5 font-normal"
-                  />
-                </div>
-                <Button asChild variant="outline" className="min-h-[44px] px-3 font-semibold text-primary">
-                  <a href={API_BASE + "api/annotations/export.csv?" + annotationExportParams.toString()}>
-                    Unduh CSV
-                  </a>
-                </Button>
-              </div>
-              {annotationPanel.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">
-                  Belum ada catatan yang cocok. Gunakan tombol Tandai pada tabel produk atau daftar kategori untuk membuat catatan pertama.
-                </p>
-              ) : (
-                <ul>
-                  {annotationPanel.map((ann, index) => (
-                    <Fragment key={ann._id}>
-                      {index > 0 && <Separator />}
-                      <li className="flex flex-wrap items-center gap-2 py-3">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium">{annotationLabelFor(ann)}</p>
-                          <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                            <Badge variant="secondary" className="font-semibold uppercase tracking-wide text-primary">{ann.status.replaceAll("_", " ")}</Badge>
-                            {ann.isWatched ? <span>· Dipantau</span> : ""}
-                            <span>· Diubah{" "}{new Date(ann.updatedAt).toLocaleDateString("id-ID")}</span>
-                          </p>
-                          {ann.note && <p className="mt-1 text-sm text-foreground">{ann.note}</p>}
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => openAnnotationForm({ targetType: ann.targetType, targetKey: ann.targetKey, targetLabel: annotationLabelFor(ann), existing: ann })}
-                          className="min-h-[44px] px-3 font-semibold text-primary"
-                        >
-                          Ubah
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          onClick={() => askDeleteAnnotation(ann)}
-                          className="min-h-[44px] px-3"
-                        >
-                          Hapus
-                        </Button>
-                      </li>
-                    </Fragment>
-                  ))}
-                </ul>
-              )}
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={annotationPage <= 1}
-                  onClick={() => setAnnotationPage((p) => Math.max(p - 1, 1))}
-                  className="min-h-[44px] px-3"
-                >
-                  Sebelumnya
-                </Button>
-                <span className="text-sm tabular-nums text-muted-foreground">
-                  Halaman {annotationPage} · {fmtFull.format(annotationTotal)} catatan
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={annotationPage * 10 >= annotationTotal}
-                  onClick={() => setAnnotationPage((p) => p + 1)}
-                  className="min-h-[44px] px-3"
-                >
-                  Berikutnya
-                </Button>
-              </div>
-                </>
-              )}
-              </CardContent>
-            </Card>
+            <Suspense
+              fallback={
+                <Card className="rounded-2xl shadow-sm" aria-hidden="true">
+                  <CardContent className="p-6">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="mt-4 h-[280px] w-full" />
+                  </CardContent>
+                </Card>
+              }
+            >
+              <AnnotationPanel
+                guideOnly={annotationGuideOnly}
+                statusChips={annotationStatusChips}
+                annotationStatus={annotationStatus}
+                onToggleStatus={(value) => {
+                  setAnnotationStatus(annotationStatus === value ? "" : value);
+                  setAnnotationPage(1);
+                }}
+                annotationWatchedOnly={annotationWatchedOnly}
+                onWatchedOnlyChange={(checked) => { setAnnotationWatchedOnly(checked); setAnnotationPage(1); }}
+                annotationQuery={annotationQuery}
+                onQueryChange={(value) => { setAnnotationQuery(value); setAnnotationPage(1); }}
+                exportUrl={API_BASE + "api/annotations/export.csv?" + annotationExportParams.toString()}
+                panel={annotationPanel}
+                total={annotationTotal}
+                page={annotationPage}
+                onPrevPage={() => setAnnotationPage((p) => Math.max(p - 1, 1))}
+                onNextPage={() => setAnnotationPage((p) => p + 1)}
+                labelFor={annotationLabelFor}
+                onOpenForm={(ann) => openAnnotationForm({ targetType: ann.targetType, targetKey: ann.targetKey, targetLabel: annotationLabelFor(ann), existing: ann })}
+                onAskDelete={askDeleteAnnotation}
+                onPrefetchForm={prefetchAnnotationDialog}
+                onPrefetchConfirm={prefetchConfirmDialog}
+              />
+            </Suspense>
           </section>
         )}
 
@@ -1529,119 +1480,35 @@ export default function App() {
         )}
       </div>
       {annotationForm && (
-        <Dialog
-          open={Boolean(annotationForm)}
-          onOpenChange={(open) => {
-            if (!open) setAnnotationForm(null);
-          }}
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4" aria-hidden="true">
+              <Skeleton className="h-[420px] w-full max-w-md rounded-2xl" />
+            </div>
+          }
         >
-          <DialogContent className="max-w-md rounded-2xl p-4 shadow-xl sm:p-6">
-            <DialogHeader>
-              <DialogTitle>
-                {annotationForm.mode === "edit" ? "Ubah tanda" : "Tandai item"}
-              </DialogTitle>
-              <DialogDescription title={annotationForm.targetLabel} className="line-clamp-2">
-                {annotationForm.targetLabel}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-col text-sm font-semibold text-foreground">
-              <Label htmlFor="annotation-status">Status tindak lanjut</Label>
-              <Select
-                value={annotationForm.status}
-                onValueChange={(v) => setAnnotationForm((f) => ({ ...f, status: v }))}
-              >
-                <SelectTrigger id="annotation-status" aria-label="Status tindak lanjut" className="mt-1 w-full font-normal">
-                  <SelectValue placeholder="Perlu dicek" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="perlu_dicek">Perlu dicek</SelectItem>
-                  <SelectItem value="dipantau">Dipantau</SelectItem>
-                  <SelectItem value="selesai">Selesai</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex min-h-[44px] items-center gap-2 px-2 text-sm font-medium text-foreground">
-              <Checkbox
-                id="annotation-form-watched"
-                checked={annotationForm.isWatched}
-                onCheckedChange={(checked) => setAnnotationForm((f) => ({ ...f, isWatched: checked === true }))}
-              />
-              <Label htmlFor="annotation-form-watched" className="inline-flex min-h-[44px] cursor-pointer items-center">
-                {annotationForm.targetType === "product" ? "Pantau produk ini" : "Pantau kategori ini"}
-              </Label>
-            </div>
-            <div className="flex flex-col gap-1 text-sm font-semibold text-foreground">
-              <Label htmlFor="annotation-note">Catatan</Label>
-              <Textarea
-                id="annotation-note"
-                value={annotationForm.note}
-                maxLength={500}
-                rows={4}
-                onChange={(e) => setAnnotationForm((f) => ({ ...f, note: e.target.value }))}
-                className="w-full px-2.5 font-normal"
-              />
-            </div>
-            <p className="text-right text-xs tabular-nums text-muted-foreground">{annotationForm.note.length}/500</p>
-            {annotationForm.error && (
-              <Alert variant="destructive">
-                <AlertDescription>{annotationForm.error}</AlertDescription>
-              </Alert>
-            )}
-            <DialogFooter className="gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setAnnotationForm(null)}
-                className="min-h-[44px] px-4"
-              >
-                Batal
-              </Button>
-              <Button
-                type="button"
-                onClick={submitAnnotation}
-                className="min-h-[44px] px-4"
-              >
-                Simpan catatan
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          <AnnotationDialog
+            form={annotationForm}
+            setForm={setAnnotationForm}
+            onSubmit={submitAnnotation}
+            onClose={() => setAnnotationForm(null)}
+          />
+        </Suspense>
       )}
       {confirmDialog && (
-        <AlertDialog
-          open={Boolean(confirmDialog)}
-          onOpenChange={(open) => {
-            if (!open) setConfirmDialog(null);
-          }}
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4" aria-hidden="true">
+              <Skeleton className="h-[180px] w-full max-w-md" />
+            </div>
+          }
         >
-          <AlertDialogContent className="max-w-md">
-            <AlertDialogHeader>
-              <AlertDialogTitle>{confirmDialog.title}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {confirmDialog.message}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel autoFocus className="min-h-[44px] px-4">
-                Batal
-              </AlertDialogCancel>
-              <AlertDialogAction
-                className="min-h-[44px] px-4"
-                onClick={async () => {
-                  const dialog = confirmDialog;
-                  setConfirmDialog(null);
-                  try {
-                    await dialog.onConfirm();
-                  } catch {
-                    setActionMessage("Tindakan gagal. Coba lagi.");
-                  }
-                }}
-              >
-                {confirmDialog.confirmLabel || "Hapus"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+          <ConfirmDialog
+            dialog={confirmDialog}
+            onClose={() => setConfirmDialog(null)}
+            onRun={runConfirmedAction}
+          />
+        </Suspense>
       )}
       <Toaster />
 
