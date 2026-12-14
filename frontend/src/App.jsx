@@ -163,6 +163,7 @@ export default function App() {
   const [showPresetForm, setShowPresetForm] = useState(false);
   const [presetError, setPresetError] = useState("");
   const [annotationsByProduct, setAnnotationsByProduct] = useState({});
+  const [productLabels, setProductLabels] = useState({});
   const [annotationsByCategory, setAnnotationsByCategory] = useState({});
   const [annotationForm, setAnnotationForm] = useState(null);
   const [annotationPanel, setAnnotationPanel] = useState([]);
@@ -262,6 +263,15 @@ export default function App() {
       cancelled = true;
     };
   }, [category, year, debouncedProductQuery, productSort, productsPage]);
+
+  useEffect(() => {
+    if (productsData.length === 0) return;
+    setProductLabels((prev) => {
+      const next = { ...prev };
+      for (const r of productsData) next[r.productId] = r.productName;
+      return next;
+    });
+  }, [productsData]);
 
   async function reloadPresets() {
     try {
@@ -431,7 +441,7 @@ export default function App() {
   function annotationLabelFor(ann) {
     if (ann.targetType === "category") return categoryLabelOf(ann.targetKey);
     const row = productsData.find((r) => r.productId === ann.targetKey);
-    return row ? row.productName : "Produk " + ann.targetKey;
+    return row ? row.productName : productLabels[ann.targetKey] || "Produk " + ann.targetKey;
   }
 
   function categoryLabelOf(slug) {
@@ -478,7 +488,7 @@ export default function App() {
               status: existing.status,
               isWatched: existing.isWatched || false,
               note: existing.note || "",
-              error: "Catatan untuk target ini sudah ada. Form berubah menjadi mode ubah.",
+              error: "Catatan sudah ada, dialihkan ke mode ubah.",
             });
             return;
           }
@@ -487,7 +497,7 @@ export default function App() {
       setAnnotationForm({
         ...annotationForm,
         error: String(err.message).includes("422")
-          ? "Target tidak ditemukan di dataset terverifikasi."
+          ? "Produk atau kategori tidak ditemukan."
           : "Catatan gagal disimpan. Coba lagi.",
       });
     }
@@ -496,9 +506,9 @@ export default function App() {
   function askDeleteAnnotation(ann) {
     const label = annotationLabelFor(ann);
     setConfirmDialog({
-      title: "Hapus anotasi",
+      title: "Hapus catatan",
       message: 'Hapus catatan untuk "' + label + '"? Tindakan ini tidak bisa dibatalkan.',
-      confirmLabel: "Hapus anotasi",
+      confirmLabel: "Hapus catatan",
       onConfirm: async () => {
         await fetchJson("/api/annotations/" + ann._id, { method: "DELETE" });
         setActionMessage("Catatan dihapus.");
@@ -1315,9 +1325,7 @@ export default function App() {
                 Catatan dan pantauan saya
               </h2>
               <p className="mb-3 mt-1 text-sm text-slate-500">
-                Catatan keputusan milik saya sendiri atas produk dan kategori.
-                Data ini terpisah dari dataset review terverifikasi dan tidak
-                mengubah angka dashboard.
+                Catatan tindak lanjut pribadi untuk produk dan kategori.
               </p>
               <div className="mb-3 flex flex-wrap items-end gap-3">
                 <label className="flex flex-col text-sm font-semibold text-slate-700">
@@ -1356,7 +1364,7 @@ export default function App() {
                   href={API_BASE + "api/annotations/export.csv?" + annotationExportParams.toString()}
                   className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
                 >
-                  Unduh catatan CSV
+                  Unduh CSV
                 </a>
               </div>
               {annotationPanel.length === 0 ? (
@@ -1430,10 +1438,10 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="annotation-form-title">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
             <h3 id="annotation-form-title" className="text-base font-semibold text-slate-900">
-              {annotationForm.mode === "edit" ? "Ubah catatan" : "Catat"} untuk {annotationForm.targetLabel}
+              {annotationForm.mode === "edit" ? "Ubah catatan" : "Catat"}
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Target terkunci: {annotationForm.targetType === "product" ? "Produk" : "Kategori"} {annotationForm.targetKey}
+            <p className="mt-1 line-clamp-2 text-sm text-slate-600">
+              {annotationForm.targetLabel}
             </p>
             <label className="mt-3 flex flex-col text-sm font-semibold text-slate-700">
               Status tindak lanjut
@@ -1454,7 +1462,7 @@ export default function App() {
                 onChange={(e) => setAnnotationForm((f) => ({ ...f, isWatched: e.target.checked }))}
                 className="h-5 w-5"
               />
-              Pantau benda ini
+              {annotationForm.targetType === "product" ? "Pantau produk ini" : "Pantau kategori ini"}
             </label>
             <label className="mt-1 flex flex-col text-sm font-semibold text-slate-700">
               Catatan
