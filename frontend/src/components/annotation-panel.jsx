@@ -34,6 +34,7 @@ export function AnnotationPanel({
   onAskDelete,
   onPrefetchForm,
   onPrefetchConfirm,
+  pageInfoRef,
 }) {
   return (
     <Card className="rounded-2xl shadow-sm">
@@ -153,7 +154,11 @@ export function AnnotationPanel({
               >
                 Sebelumnya
               </Button>
-              <span className="text-sm tabular-nums text-muted-foreground">
+              <span
+                ref={pageInfoRef}
+                tabIndex={-1}
+                className="rounded-sm text-sm tabular-nums text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
                 Halaman {page} · {fmtFull.format(total)} catatan
               </span>
               <Button

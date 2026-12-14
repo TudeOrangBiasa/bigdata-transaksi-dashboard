@@ -19,7 +19,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-export function AnnotationDialog({ form, setForm, onSubmit, onClose }) {
+export function AnnotationDialog({ form, setForm, onSubmit, onClose, triggerRef }) {
   return (
     <Dialog
       open={Boolean(form)}
@@ -27,7 +27,16 @@ export function AnnotationDialog({ form, setForm, onSubmit, onClose }) {
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-w-md rounded-2xl p-4 shadow-xl sm:p-6">
+      <DialogContent
+        className="max-w-md rounded-2xl p-4 shadow-xl sm:p-6"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const trigger = triggerRef?.current;
+          if (trigger && trigger !== document.body && document.contains(trigger)) {
+            trigger.focus({ preventScroll: true });
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {form.mode === "edit" ? "Ubah tanda" : "Tandai item"}

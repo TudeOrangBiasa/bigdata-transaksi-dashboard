@@ -32,7 +32,7 @@ export function TrendChart({ points, peak }) {
         aria-label={`Grafik tren review per periode. Periode terbanyak ${peak ? peak.period + " dengan " + fmtFull.format(peak.reviewCount) + " review" : "tidak tersedia"}.`}
       >
         <ResponsiveContainer width="100%" height={300}>
-          <LineChart data={points} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+          <LineChart data={points} accessibilityLayer={false} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
             <XAxis dataKey="period" tick={{ fontSize: 12 }} minTickGap={36} />
             <YAxis tickFormatter={fmtAxis} width={62} tick={{ fontSize: 12 }} />
@@ -100,6 +100,7 @@ export function CategoryBarChart({ data, riskyCategory }) {
         <ResponsiveContainer width="100%" height={230}>
           <BarChart
             data={sliced}
+            accessibilityLayer={false}
             layout="vertical"
             margin={{ top: 4, right: 12, left: 4, bottom: 4 }}
           >
