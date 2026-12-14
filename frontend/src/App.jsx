@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -156,6 +156,9 @@ export default function App() {
   const [reloadTick, setReloadTick] = useState(0);
   const [activeSectionId, setActiveSectionId] = useState(SECTIONS[0].id);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [filterCardVisible, setFilterCardVisible] = useState(true);
+  const filterCardRef = useRef(null);
+  const navLinksRef = useRef(null);
 
   useEffect(() => {
     fetchJson("/api/health")
@@ -269,6 +272,35 @@ export default function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  // Tombol Reset di navbar hanya muncul saat kartu filter sudah tergulir
+  // keluar layar, supaya pada posisi atas hanya ada satu tombol Reset yang
+  // terlihat dan konteks filter tidak dobel.
+  useEffect(() => {
+    const el = filterCardRef.current;
+    if (!el) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) setFilterCardVisible(entry.isIntersecting);
+      },
+      { threshold: 0 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Pil bagian aktif selalu terlihat penuh di navbar mobile yang bisa
+  // digeser horizontal, tanpa menggeser halaman secara vertikal.
+  useEffect(() => {
+    const container = navLinksRef.current;
+    if (!container) return;
+    const link = container.querySelector(`a[href="#${activeSectionId}"]`);
+    if (!link) return;
+    container.scrollTo({
+      left: link.offsetLeft - (container.clientWidth - link.offsetWidth) / 2,
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }, [activeSectionId]);
+
   const peak =
     trendPoints.length > 0
       ? trendPoints.reduce((best, p) =>
@@ -327,7 +359,7 @@ export default function App() {
   const cardClass =
     "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
   const selectClass =
-    "mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm sm:w-52";
+    "mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm sm:w-52";
 
   const navLinkClass = (id) =>
     "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-sm font-medium " +
@@ -351,7 +383,7 @@ export default function App() {
           <span className="hidden shrink-0 text-sm font-bold text-teal-800 md:inline">
             Sentimen Tokopedia
           </span>
-          <div className="flex flex-1 items-center gap-1 overflow-x-auto">
+          <div ref={navLinksRef} className="flex flex-1 items-center gap-1 overflow-x-auto">
             {SECTIONS.map((section) => (
               <a
                 key={section.id}
@@ -366,7 +398,7 @@ export default function App() {
               </a>
             ))}
           </div>
-          {hasActiveFilter && (
+          {hasActiveFilter && !filterCardVisible && (
             <>
               <span className="hidden max-w-44 truncate text-xs text-slate-600 lg:inline">
                 {navFilterText}
@@ -398,8 +430,8 @@ export default function App() {
           </div>
         </header>
 
-        <section className={cardClass + " mt-4 flex flex-wrap items-end gap-5"}>
-          <label className="flex flex-col text-sm font-semibold text-slate-700">
+        <section ref={filterCardRef} className={cardClass + " mt-4 flex flex-wrap items-end gap-5"}>
+          <label className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
             Kategori
             <select
               className={selectClass}
@@ -414,7 +446,7 @@ export default function App() {
               ))}
             </select>
           </label>
-          <label className="flex flex-col text-sm font-semibold text-slate-700">
+          <label className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
             Tahun review
             <select
               className={selectClass}
@@ -429,7 +461,7 @@ export default function App() {
               ))}
             </select>
           </label>
-          <label className="flex flex-col text-sm font-semibold text-slate-700">
+          <label className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
             Tren per
             <select
               className={selectClass}
@@ -479,6 +511,12 @@ export default function App() {
           )}
         </section>
 
+        {loading && summary && (
+          <p role="status" className="mt-3 text-sm text-slate-600">
+            Memuat ulang agregasi untuk filter baru...
+          </p>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -498,14 +536,24 @@ export default function App() {
           </div>
         )}
 
-        {loading && !summary && (
-          <p className="py-10 text-center text-slate-600">
-            Memuat agregasi review dari MongoDB...
-          </p>
-        )}
+        <main id="konten-utama" tabIndex={-1} className="pb-2 pt-4">
+          {loading && !summary && (
+            <div role="status" aria-label="Memuat agregasi review dari MongoDB" className="pt-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="h-28 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm motion-safe:animate-pulse">
+                    <div className="h-3 w-24 rounded bg-slate-200" />
+                    <div className="mt-3 h-7 w-20 rounded bg-slate-200" />
+                  </div>
+                ))}
+              </div>
+              <p className="py-6 text-center text-slate-600">
+                Memuat agregasi review dari MongoDB...
+              </p>
+            </div>
+          )}
 
-        {summary && (
-          <main id="konten-utama" tabIndex={-1} className="pb-2 pt-4 outline-none">
+          {summary && (<>
             {isEmpty && !loading && (
               <div
                 role="status"
@@ -602,6 +650,18 @@ export default function App() {
                   </p>
                 ) : (
                   <>
+                    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-0.5 w-5 rounded bg-[#0f766e]" /> Total review
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-0.5 w-5 rounded bg-[#e11d48]" /> Rating rendah
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#b45309]" /> Puncak volume
+                      </span>
+                    </div>
+                    <div role="img" aria-label={`Grafik tren review per periode. Periode terbanyak ${peak ? peak.period + " dengan " + fmtFull.format(peak.reviewCount) + " review" : "tidak tersedia"}.`}>
                     <ResponsiveContainer width="100%" height={300}>
                       <LineChart data={trendPoints} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -611,12 +671,12 @@ export default function App() {
                           formatter={(value, name) => [fmtFull.format(value), name]}
                         />
                         <Line
-                          type="monotone"
+                          type={trendPoints.length <= 2 ? "linear" : "monotone"}
                           dataKey="reviewCount"
                           name="Total review"
                           stroke="#0f766e"
                           strokeWidth={2.5}
-                          dot={false}
+                          dot={trendPoints.length <= 2 ? { r: 3 } : false}
                           activeDot={{ r: 4 }}
                           isAnimationActive={false}
                         />
@@ -642,6 +702,12 @@ export default function App() {
                         )}
                       </LineChart>
                     </ResponsiveContainer>
+                    </div>
+                    {trendPoints.length === 1 && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        Hanya satu periode dalam filter ini, jadi tren digambar sebagai satu titik.
+                      </p>
+                    )}
                     {peak && (
                       <p className="mt-1 text-xs text-amber-800">
                         Puncak {peak.period}: {fmtFull.format(peak.reviewCount)} review,
@@ -659,12 +725,18 @@ export default function App() {
                 <p className="mb-2 mt-1 text-sm text-slate-500">
                   Kategori induk dengan review terbanyak dalam filter ini.
                 </p>
+                {byCategory.length === 1 && (
+                  <p className="mb-2 text-xs text-slate-500">
+                    Hanya satu kategori yang tersisa dalam filter ini.
+                  </p>
+                )}
                 {byCategory.length === 0 ? (
                   <p className="py-8 text-sm text-slate-500">
                     Tidak ada data kategori untuk filter ini.
                   </p>
                 ) : (
                   <>
+                    <div role="img" aria-label={`Grafik batang review per kategori. Kategori terbanyak ${byCategory[0] ? byCategory[0].label + " dengan " + fmtFull.format(byCategory[0].reviewCount) + " review" : "tidak tersedia"}.`}>
                     <ResponsiveContainer width="100%" height={230}>
                       <BarChart
                         data={byCategory.slice(0, 8)}
@@ -699,6 +771,7 @@ export default function App() {
                         </Bar>
                       </BarChart>
                     </ResponsiveContainer>
+                    </div>
                     <ul className="mt-2 space-y-1 text-xs text-slate-500">
                       {byCategory.slice(0, 4).map((d) => (
                         <li key={d.category}>
@@ -843,13 +916,8 @@ export default function App() {
               </article>
             </section>
 
-            {loading && (
-              <p className="pb-4 text-center text-sm text-slate-500">
-                Memuat ulang agregasi untuk filter baru...
-              </p>
-            )}
-          </main>
-        )}
+          </>)}
+        </main>
 
         <footer
           id="sumber-data"
