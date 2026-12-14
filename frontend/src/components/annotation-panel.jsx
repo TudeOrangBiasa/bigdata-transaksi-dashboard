@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -42,9 +41,6 @@ export function AnnotationPanel({
         <CardTitle>
           <h2>Tindak Lanjut Saya</h2>
         </CardTitle>
-        <CardDescription>
-          Daftar produk dan kategori yang Anda tandai untuk dicek ulang.
-        </CardDescription>
       </CardHeader>
       <CardContent>
         {guideOnly ? (

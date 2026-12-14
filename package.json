@@ -12,7 +12,8 @@
     "import": "node src/import.js",
     "import:sample": "node src/import.js --limit 20",
     "export-summary": "node scripts/export-summary.js",
-    "lint": "eslint \"frontend/src/**/*.{js,jsx}\" \"src/**/*.js\" \"scripts/**/*.js\" vite.config.js eslint.config.js"
+    "test": "node scripts/test-invariants.mjs",
+    "lint": "eslint \"frontend/src/**/*.{js,jsx}\" \"src/**/*.js\" \"scripts/**/*.js\" \"scripts/**/*.mjs\" vite.config.js eslint.config.js"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.2.4",

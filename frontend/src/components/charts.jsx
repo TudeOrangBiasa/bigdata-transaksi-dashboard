@@ -70,9 +70,6 @@ export function TrendChart({ points, peak }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Periode terakhir belum penuh.
-      </p>
     </>
   );
 }
@@ -85,7 +82,7 @@ export function CategoryBarChart({ data, riskyCategory }) {
     <>
       <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-primary" /> Volume aman
+          <span className="h-2.5 w-2.5 rounded-sm bg-primary" /> Kategori lain
         </span>
         {showRiskLegend && (
           <span className="inline-flex items-center gap-1.5">
