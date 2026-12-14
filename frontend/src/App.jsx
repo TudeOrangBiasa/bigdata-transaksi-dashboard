@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -6,6 +6,52 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Progress } from "@/components/ui/progress";
+import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
 import {
   Bar,
   BarChart,
@@ -370,20 +416,9 @@ export default function App() {
   }, [annotationStatus, annotationWatchedOnly, annotationQuery, annotationPage, annotationRefreshTick]);
 
   useEffect(() => {
-    function onKey(e) {
-      if (e.key === "Escape") {
-        setConfirmDialog(null);
-        setAnnotationForm(null);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    if (!actionMessage) return undefined;
-    const t = setTimeout(() => setActionMessage(""), 6000);
-    return () => clearTimeout(t);
+    if (!actionMessage) return;
+    toast.success(actionMessage);
+    setActionMessage("");
   }, [actionMessage]);
 
   function applyPreset(preset) {
@@ -680,12 +715,10 @@ export default function App() {
       behavior: prefersReducedMotion() ? "auto" : "smooth",
     });
 
-  const cardClass =
-    "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
   const selectClass = "mt-1.5 w-full sm:w-52";
 
   const navLinkClass = (id) =>
-    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-2.5 text-xs font-medium sm:px-3 sm:text-sm " +
+    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-3 sm:text-sm " +
     (activeSectionId === id
       ? "bg-teal-700 text-white"
       : "text-slate-700 hover:bg-slate-100");
@@ -726,13 +759,14 @@ export default function App() {
               <span className="hidden max-w-44 truncate text-xs text-slate-600 lg:inline">
                 {navFilterText}
               </span>
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 onClick={resetFilters}
-                className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
+                className="min-h-[44px] shrink-0 px-3"
               >
                 Reset filter
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -752,14 +786,15 @@ export default function App() {
           )}
         </header>
 
-        <section ref={filterCardRef} className={cardClass + " mt-4 flex flex-wrap items-end gap-5"}>
+        <Card ref={filterCardRef} className="mt-4 rounded-2xl shadow-sm">
+          <CardContent className="flex flex-wrap items-end gap-5 p-5 pt-5">
           <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
-            Kategori
+            <Label htmlFor="filter-category">Kategori</Label>
             <Select
               value={category || "__all"}
               onValueChange={(v) => setCategory(v === "__all" ? "" : v)}
             >
-              <SelectTrigger aria-label="Kategori" className={selectClass}>
+              <SelectTrigger id="filter-category" aria-label="Kategori" className={selectClass}>
                 <SelectValue placeholder="Semua kategori" />
               </SelectTrigger>
               <SelectContent>
@@ -773,12 +808,12 @@ export default function App() {
             </Select>
           </div>
           <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
-            Tahun review
+            <Label htmlFor="filter-year">Tahun review</Label>
             <Select
               value={year || "__all"}
               onValueChange={(v) => setYear(v === "__all" ? "" : v)}
             >
-              <SelectTrigger aria-label="Tahun review" className={selectClass}>
+              <SelectTrigger id="filter-year" aria-label="Tahun review" className={selectClass}>
                 <SelectValue placeholder="Semua tahun" />
               </SelectTrigger>
               <SelectContent>
@@ -792,9 +827,9 @@ export default function App() {
             </Select>
           </div>
           <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
-            Tren per
+            <Label htmlFor="filter-granularity">Tren per</Label>
             <Select value={granularity} onValueChange={setGranularity}>
-              <SelectTrigger aria-label="Tren per" className={selectClass}>
+              <SelectTrigger id="filter-granularity" aria-label="Tren per" className={selectClass}>
                 <SelectValue placeholder="Per bulan" />
               </SelectTrigger>
               <SelectContent>
@@ -803,51 +838,57 @@ export default function App() {
               </SelectContent>
             </Select>
           </div>
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={resetFilters}
             disabled={!hasActiveFilter}
-            className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-4 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400 disabled:hover:bg-transparent"
+            className="min-h-[44px] px-4"
           >
             Reset filter
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="outline"
             onClick={() => setShowPresetForm((v) => !v)}
-            className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="min-h-[44px] px-4"
           >
             Simpan tampilan
-          </button>
+          </Button>
           {showPresetForm && (
             <div className="flex basis-full flex-wrap items-end gap-2">
-              <label className="flex flex-col text-sm font-semibold text-slate-700">
-                Nama tampilan
-                <input
+              <div className="flex flex-col gap-1.5 text-sm font-semibold text-slate-700">
+                <Label htmlFor="preset-name">Nama tampilan</Label>
+                <Input
+                  id="preset-name"
                   type="text"
                   value={presetName}
                   onChange={(e) => setPresetName(e.target.value)}
                   maxLength={60}
                   placeholder="Misal Elektronik 2025"
-                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm sm:w-64"
+                  className="min-h-[44px] w-full px-2.5 sm:w-64"
                 />
-              </label>
-              <button
+              </div>
+              <Button
                 type="button"
                 disabled={!presetName.trim()}
                 onClick={savePreset}
-                className="inline-flex min-h-[44px] items-center rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                className="min-h-[44px] px-4"
               >
                 Simpan
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="outline"
                 onClick={() => { setShowPresetForm(false); setPresetError(""); }}
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-[44px] px-4"
               >
                 Batal
-              </button>
+              </Button>
               {presetError && (
-                <p role="alert" className="basis-full text-sm text-red-700">{presetError}</p>
+                <Alert variant="destructive" className="basis-full">
+                  <AlertDescription>{presetError}</AlertDescription>
+                </Alert>
               )}
             </div>
           )}
@@ -856,42 +897,36 @@ export default function App() {
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tersimpan</span>
               {savedPresets.map((p) => (
                 <span key={p._id} className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-slate-300 bg-white py-1 pl-3 pr-1 text-sm">
-                  <button type="button" onClick={() => applyPreset(p)} className="inline-flex min-h-[44px] items-center px-1 font-medium text-slate-800">{p.name}</button>
-                  <button type="button" onClick={() => askDeletePreset(p)} aria-label={"Hapus tampilan " + p.name} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-base font-bold text-slate-600 hover:bg-slate-100">×</button>
+                  <Button type="button" variant="ghost" onClick={() => applyPreset(p)} className="min-h-[44px] px-1 font-medium text-slate-800">{p.name}</Button>
+                  <Button type="button" variant="ghost" size="icon" onClick={() => askDeletePreset(p)} aria-label={"Hapus tampilan " + p.name} className="min-h-[44px] min-w-[44px] rounded-full text-base font-bold text-slate-600">×</Button>
                 </span>
               ))}
             </div>
           )}
-        </section>
+          </CardContent>
+        </Card>
 
-        {actionMessage && (
-          <div role="status" className="fixed bottom-4 left-4 z-40 flex max-w-sm items-center gap-2 rounded-xl border border-teal-200 bg-white px-4 py-2.5 text-sm text-teal-900 shadow-lg">
-            <p className="flex-1">{actionMessage}</p>
-            <button type="button" aria-label="Tutup pesan" onClick={() => setActionMessage("")} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full font-bold text-teal-800 hover:bg-teal-50">×</button>
-          </div>
-        )}
         {loading && summary && (
-          <p role="status" className="mt-3 text-sm text-slate-600">
+          <p role="status" className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+            <Spinner />
             Memuat data untuk filter baru...
           </p>
         )}
 
         {error && (
-          <div
-            role="alert"
-            className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
-          >
-            <p className="flex-1">
+          <Alert variant="destructive" className="mt-4">
+            <AlertDescription>
               Gagal memuat data dashboard. Silakan coba muat ulang.
-            </p>
-            <button
+            </AlertDescription>
+            <Button
               type="button"
+              variant="outline"
               onClick={() => setReloadTick((tick) => tick + 1)}
-              className="inline-flex min-h-[44px] items-center rounded-lg border border-red-400 bg-white px-3 font-semibold text-red-800 hover:bg-red-100"
+              className="mt-2 min-h-[44px] px-3 font-semibold"
             >
               Coba muat ulang
-            </button>
-          </div>
+            </Button>
+          </Alert>
         )}
 
         <main id="konten-utama" tabIndex={-1} className="pb-2 pt-4">
@@ -899,10 +934,12 @@ export default function App() {
             <div role="status" aria-label="Memuat agregasi review dari MongoDB" className="pt-2">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
                 {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="h-28 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm motion-safe:animate-pulse">
-                    <div className="h-3 w-24 rounded bg-slate-200" />
-                    <div className="mt-3 h-7 w-20 rounded bg-slate-200" />
-                  </div>
+                  <Card key={i} className="h-28 rounded-2xl shadow-sm">
+                    <CardContent className="p-5 pt-5">
+                      <Skeleton className="h-3 w-24" />
+                      <Skeleton className="mt-3 h-7 w-20" />
+                    </CardContent>
+                  </Card>
                 ))}
               </div>
               <p className="py-6 text-center text-slate-600">
@@ -913,81 +950,88 @@ export default function App() {
 
           {summary && (<>
             {isEmpty && !loading && (
-              <div
-                role="status"
-                className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-              >
-                <p className="flex-1">
+              <Alert variant="warning" role="status" className="mb-4">
+                <AlertDescription>
                   Tidak ada review untuk filter terpilih. Coba longgarkan filter
                   kategori atau tahun.
-                </p>
-                <button
+                </AlertDescription>
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={resetFilters}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-amber-500 bg-white px-3 font-semibold text-amber-900 hover:bg-amber-100"
+                  className="mt-2 min-h-[44px] px-3 font-semibold"
                 >
                   Reset filter
-                </button>
-              </div>
+                </Button>
+              </Alert>
             )}
 
             <section
               id="ringkasan"
               className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
             >
-              <article className={cardClass}>
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Total review
-                </h2>
-                <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
-                  {fmtFull.format(summary.totalReviews)}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Dari {fmtFull.format(summary.distinctProducts)} produk
-                </p>
-              </article>
-              <article className={cardClass}>
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Rata-rata rating
-                </h2>
-                <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
-                  {fmt1(summary.avgRating)}
-                  <span className="text-base font-semibold text-slate-500"> / 5</span>
-                </p>
-              </article>
-              <article className={cardClass}>
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Review positif
-                </h2>
-                <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-teal-800">
-                  {fmt1(summary.positiveShare)}%
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Dari {fmtFull.format(summary.sentimentClassified || 0)} review bersentimen
-                </p>
-              </article>
-              <article className={cardClass}>
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Rating rendah (1-2)
-                </h2>
-                <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-rose-700">
-                  {fmtFull.format(summary.lowRatingReviews)}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {fmt1(summary.lowRatingShare)}% dari total review
-                </p>
-              </article>
+              <Card className="rounded-2xl shadow-sm">
+                <CardContent className="p-5 pt-5">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <h2>Total review</h2>
+                  </CardTitle>
+                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
+                    {fmtFull.format(summary.totalReviews)}
+                  </p>
+                  <CardDescription className="mt-1 text-xs text-slate-500">
+                    Dari {fmtFull.format(summary.distinctProducts)} produk
+                  </CardDescription>
+                </CardContent>
+              </Card>
+              <Card className="rounded-2xl shadow-sm">
+                <CardContent className="p-5 pt-5">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <h2>Rata-rata rating</h2>
+                  </CardTitle>
+                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
+                    {fmt1(summary.avgRating)}
+                    <span className="text-base font-semibold text-slate-500"> / 5</span>
+                  </p>
+                </CardContent>
+              </Card>
+              <Card className="rounded-2xl shadow-sm">
+                <CardContent className="p-5 pt-5">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <h2>Review positif</h2>
+                  </CardTitle>
+                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-teal-800">
+                    {fmt1(summary.positiveShare)}%
+                  </p>
+                  <CardDescription className="mt-1 text-xs text-slate-500">
+                    Dari {fmtFull.format(summary.sentimentClassified || 0)} review bersentimen
+                  </CardDescription>
+                </CardContent>
+              </Card>
+              <Card className="rounded-2xl shadow-sm">
+                <CardContent className="p-5 pt-5">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <h2>Rating rendah (1-2)</h2>
+                  </CardTitle>
+                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-rose-700">
+                    {fmtFull.format(summary.lowRatingReviews)}
+                  </p>
+                  <CardDescription className="mt-1 text-xs text-slate-500">
+                    {fmt1(summary.lowRatingShare)}% dari total review
+                  </CardDescription>
+                </CardContent>
+              </Card>
             </section>
 
             <section
               id="tren-kategori"
               className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
             >
-              <article className={cardClass + " lg:col-span-2"}>
-                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-base font-semibold text-slate-800">
-                    Tren review
-                  </h2>
+              <Card className="rounded-2xl shadow-sm lg:col-span-2">
+                <CardHeader className="p-5 pb-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <CardTitle className="text-base font-semibold text-slate-800">
+                    <h2>Tren review</h2>
+                  </CardTitle>
                   {peak && (
                     <p className="text-sm text-slate-700">
                       <span className="font-semibold">Puncak:</span> {peak.period} (
@@ -995,6 +1039,8 @@ export default function App() {
                     </p>
                   )}
                 </div>
+                </CardHeader>
+                <CardContent className="px-5 pb-5">
                 {trendPoints.length === 0 ? (
                   <p className="py-8 text-sm text-slate-500">
                     Tidak ada data tren untuk filter ini.
@@ -1059,15 +1105,19 @@ export default function App() {
                     </p>
                   </>
                 )}
-              </article>
+                </CardContent>
+              </Card>
 
-              <article className={cardClass}>
-                <h2 className="text-base font-semibold text-slate-800">
-                  Review per kategori
-                </h2>
-                <p className="mb-2 mt-1 text-sm text-slate-500">
-                  {Math.min(8, byCategory.length)} kategori dengan review terbanyak
-                </p>
+              <Card className="rounded-2xl shadow-sm">
+                <CardHeader className="p-5 pb-2">
+                  <CardTitle className="text-base font-semibold text-slate-800">
+                    <h2>Review per kategori</h2>
+                  </CardTitle>
+                  <CardDescription className="text-sm text-slate-500">
+                    {Math.min(8, byCategory.length)} kategori dengan review terbanyak
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="px-5 pb-5 pt-0">
                 {byCategory.length === 0 ? (
                   <p className="py-8 text-sm text-slate-500">
                     Tidak ada data kategori untuk filter ini.
@@ -1124,44 +1174,50 @@ export default function App() {
                           <span className="tabular-nums">
                             {d.label} · {fmt1(d.avgRating)} ★ · {fmt1(d.lowRatingShare)}% rendah
                           </span>
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
                             onClick={() => openAnnotationForm({ targetType: "category", targetKey: d.category, targetLabel: d.label, existing: annotationsByCategory[d.category] })}
-                            className="inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                            className="min-h-[44px] px-2 text-xs font-semibold text-teal-800"
                           >
                             {annotationsByCategory[d.category] ? "Ubah" : "Catat"}
-                          </button>
+                          </Button>
                         </li>
                       ))}
                     </ul>
                   </>
                 )}
-              </article>
+                </CardContent>
+              </Card>
             </section>
 
             <section
               id="produk-penyebab"
               className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
             >
-              <article className={cardClass + " lg:col-span-2"}>
-                <h2 className="text-base font-semibold text-slate-800">
-                  Daftar produk
-                </h2>
+              <Card className="rounded-2xl shadow-sm lg:col-span-2">
+                <CardHeader className="p-5 pb-2">
+                  <CardTitle className="text-base font-semibold text-slate-800">
+                    <h2>Daftar produk</h2>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-5 pb-5 pt-0">
                 <div className="mb-3 flex flex-wrap items-end gap-3">
-                  <label className="flex flex-col text-sm font-semibold text-slate-700">
-                    Cari produk
-                    <input
+                  <div className="flex flex-col gap-1.5 text-sm font-semibold text-slate-700">
+                    <Label htmlFor="product-search">Cari produk</Label>
+                    <Input
+                      id="product-search"
                       type="search"
                       value={productQuery}
                       onChange={(e) => setProductQuery(e.target.value)}
                       placeholder="Misal rak atau setrika"
-                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal sm:w-64"
+                      className="min-h-[44px] w-full px-2.5 font-normal sm:w-64"
                     />
-                  </label>
+                  </div>
                   <div className="flex flex-col text-sm font-semibold text-slate-700">
-                    Urutkan
+                    <Label htmlFor="product-sort">Urutkan</Label>
                     <Select value={productSort} onValueChange={setProductSort}>
-                      <SelectTrigger aria-label="Urutkan" className="mt-1.5 w-full font-normal sm:w-56">
+                      <SelectTrigger id="product-sort" aria-label="Urutkan" className="mt-1.5 w-full font-normal sm:w-56">
                         <SelectValue placeholder="Paling banyak direview" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1177,110 +1233,115 @@ export default function App() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <a
-                    href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
-                  >
-                    Unduh CSV
-                  </a>
+                  <Button asChild variant="outline" className="min-h-[44px] px-3 font-semibold text-teal-800">
+                    <a href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}>
+                      Unduh CSV
+                    </a>
+                  </Button>
                 </div>
                 <p className="mb-2 text-xs text-slate-500 sm:hidden">
                   Geser tabel ke samping
                 </p>
-                <div
-                  className="overflow-x-auto"
+                <Table
                   tabIndex={0}
                   aria-label="Tabel produk paling banyak direview, geser ke samping di layar kecil"
+                  className="w-full min-w-[640px] text-sm"
                 >
-                  <table className="w-full min-w-[640px] text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                        <th className="px-2 py-2">#</th>
-                        <th className="px-2 py-2">Produk</th>
-                        <th className="px-2 py-2 text-right">Harga</th>
-                        <th className="px-2 py-2 text-right">Review</th>
-                        <th className="px-2 py-2 text-right">Rating</th>
-                        <th className="px-2 py-2 text-right">Positif</th>
-                        <th className="px-2 py-2 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-slate-500">#</TableHead>
+                        <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-slate-500">Produk</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Harga</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Review</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Rating</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Positif</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Aksi</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {productsData.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="px-2 py-4 text-slate-500">
+                        <TableRow>
+                          <TableCell colSpan={7} className="px-2 py-4 text-slate-500">
                             Tidak ada produk untuk filter ini.
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       ) : (
                         productsData.map((r, i) => (
-                          <tr key={r.productId} className="border-b border-slate-100">
-                            <td className="px-2 py-2">{(productsPage - 1) * 10 + i + 1}</td>
-                            <td className="max-w-[280px] px-2 py-2">
+                          <TableRow key={r.productId}>
+                            <TableCell className="px-2 py-2">{(productsPage - 1) * 10 + i + 1}</TableCell>
+                            <TableCell className="max-w-[280px] px-2 py-2">
                               <span className="line-clamp-2" title={r.productName}>{r.productName}</span>
                               {category === "" && (
                                 <span className="block text-xs text-slate-500">{r.label}</span>
                               )}
-                            </td>
-                            <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
                               {fmtPrice(r.priceIdr)}
-                            </td>
-                            <td className="px-2 py-2 text-right tabular-nums">
+                            </TableCell>
+                            <TableCell className="px-2 py-2 text-right tabular-nums">
                               {fmtFull.format(r.reviewCount)}
-                            </td>
-                            <td className="px-2 py-2 text-right tabular-nums">{fmt1(r.avgRating)}</td>
-                            <td className="px-2 py-2 text-right tabular-nums">
+                            </TableCell>
+                            <TableCell className="px-2 py-2 text-right tabular-nums">{fmt1(r.avgRating)}</TableCell>
+                            <TableCell className="px-2 py-2 text-right tabular-nums">
                               {fmt1(r.positiveShare)}%
-                            </td>
-                            <td className="px-2 py-2 text-right">
+                            </TableCell>
+                            <TableCell className="px-2 py-2 text-right">
                               {annotationsByProduct[r.productId] && (
-                                <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-teal-800">
+                                <Badge variant="secondary" className="mb-1 ml-auto block w-fit text-[11px] font-semibold uppercase tracking-wide text-teal-800">
                                   {annotationsByProduct[r.productId].status.replaceAll("_", " ")}
-                                </span>
+                                </Badge>
                               )}
-                              <button
+                              <Button
                                 type="button"
+                                variant="outline"
+                                size="sm"
                                 onClick={() => openAnnotationForm({ targetType: "product", targetKey: r.productId, targetLabel: r.productName, existing: annotationsByProduct[r.productId] })}
-                                className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                                className="min-h-[44px] px-2.5 text-xs font-semibold text-teal-800"
                               >
                                 {annotationsByProduct[r.productId] ? "Ubah" : "Catat"}
-                              </button>
-                            </td>
-                          </tr>
+                              </Button>
+                            </TableCell>
+                          </TableRow>
                         ))
                       )}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableBody>
+                </Table>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     disabled={productsPage <= 1}
                     onClick={() => setProductsPage((p) => Math.max(p - 1, 1))}
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                    className="min-h-[44px] px-3"
                   >
                     Sebelumnya
-                  </button>
-                  <span className="text-sm text-slate-600">
+                  </Button>
+                  <span className="text-sm tabular-nums text-slate-600">
                     Halaman {productsPage} dari {productsTotalPages || 1} · {fmtFull.format(productsTotal)} produk
                   </span>
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     disabled={productsPage >= productsTotalPages}
                     onClick={() => setProductsPage((p) => p + 1)}
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                    className="min-h-[44px] px-3"
                   >
                     Berikutnya
-                  </button>
+                  </Button>
                 </div>
-              </article>
+                </CardContent>
+              </Card>
 
-              <article className={cardClass}>
-                <h2 className="text-base font-semibold text-slate-800">
-                  Penyebab rating rendah
-                </h2>
-                <p className="mb-3 mt-1 text-sm text-slate-500">
-                  Keluhan dari {fmtFull.format(badReasons?.totalLowRating || 0)} review rating 1-2
-                </p>
+              <Card className="rounded-2xl shadow-sm">
+                <CardHeader className="p-5 pb-2">
+                  <CardTitle className="text-base font-semibold text-slate-800">
+                    <h2>Penyebab rating rendah</h2>
+                  </CardTitle>
+                  <CardDescription className="text-sm text-slate-500">
+                    Keluhan dari {fmtFull.format(badReasons?.totalLowRating || 0)} review rating 1-2
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="px-5 pb-5 pt-0">
                 {!badReasons || badReasons.reasons.length === 0 ? (
                   <p className="text-sm text-slate-500">
                     Tidak ada alasan rating rendah untuk filter ini.
@@ -1296,39 +1357,41 @@ export default function App() {
                             {fmtFull.format(r.count)} ({fmt1(r.share)}%)
                           </span>
                         </div>
-                        <div className="mt-1 h-2 rounded-full bg-slate-100">
-                          <div
-                            className="h-2 rounded-full bg-[#e11d48]"
-                            style={{
-                              width: `${(r.count / badReasons.reasons[0].count) * 100}%`,
-                            }}
-                          />
-                        </div>
+                        <Progress
+                          value={(r.count / badReasons.reasons[0].count) * 100}
+                          aria-label={r.reason}
+                          className="mt-1 h-2 [&>div]:bg-[#e11d48]"
+                        />
                       </li>
                     ))}
                   </ul>
                 </>
               )}
-              </article>
+                </CardContent>
+              </Card>
             </section>
 
             <section id="catatan-owner" className="mb-4 scroll-mt-20">
-              <article className={cardClass}>
-                <h2 className="text-base font-semibold text-slate-800">
-                  Ringkasan temuan untuk owner
-                </h2>
-                {insights.length === 0 ? (
-                  <p className="text-sm text-slate-500">
-                    Belum ada temuan untuk filter ini.
-                  </p>
-                ) : (
-                  <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed">
-                    {insights.map((text, i) => (
-                      <li key={i}>{text}</li>
-                    ))}
-                  </ul>
-                )}
-              </article>
+              <Card className="rounded-2xl shadow-sm">
+                <CardHeader className="p-5 pb-2">
+                  <CardTitle className="text-base font-semibold text-slate-800">
+                    <h2>Ringkasan temuan untuk owner</h2>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-5 pb-5 pt-0">
+                  {insights.length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      Belum ada temuan untuk filter ini.
+                    </p>
+                  ) : (
+                    <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed">
+                      {insights.map((text, i) => (
+                        <li key={i}>{text}</li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
             </section>
 
           </>)}
@@ -1336,21 +1399,24 @@ export default function App() {
 
         {summary && (
           <section id="catatan-pengguna" className="mb-4 scroll-mt-20">
-            <article className={cardClass}>
-              <h2 className="text-base font-semibold text-slate-800">
-                Catatan dan pantauan saya
-              </h2>
-              <p className="mb-3 mt-1 text-sm text-slate-500">
-                Catatan tindak lanjut pribadi untuk produk dan kategori.
-              </p>
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader className="p-5 pb-2">
+                <CardTitle className="text-base font-semibold text-slate-800">
+                  <h2>Catatan dan pantauan saya</h2>
+                </CardTitle>
+                <CardDescription className="text-sm text-slate-500">
+                  Catatan tindak lanjut pribadi untuk produk dan kategori.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="px-5 pb-5 pt-0">
               <div className="mb-3 flex flex-wrap items-end gap-3">
                 <div className="flex flex-col text-sm font-semibold text-slate-700">
-                  Status
+                  <Label htmlFor="annotation-status-filter">Status</Label>
                   <Select
                     value={annotationStatus || "__all"}
                     onValueChange={(v) => { setAnnotationStatus(v === "__all" ? "" : v); setAnnotationPage(1); }}
                   >
-                    <SelectTrigger aria-label="Status" className="mt-1.5 w-full font-normal sm:w-48">
+                    <SelectTrigger id="annotation-status-filter" aria-label="Status" className="mt-1.5 w-full font-normal sm:w-48">
                       <SelectValue placeholder="Semua status" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1361,115 +1427,130 @@ export default function App() {
                     </SelectContent>
                   </Select>
                 </div>
-                <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
+                <div className="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-slate-700">
+                  <Checkbox
+                    id="annotation-watched-only"
                     checked={annotationWatchedOnly}
-                    onChange={(e) => { setAnnotationWatchedOnly(e.target.checked); setAnnotationPage(1); }}
-                    className="h-5 w-5"
+                    onCheckedChange={(checked) => { setAnnotationWatchedOnly(checked === true); setAnnotationPage(1); }}
                   />
-                  Hanya yang dipantau
-                </label>
-                <label className="flex flex-col text-sm font-semibold text-slate-700">
-                  Cari catatan
-                  <input
+                  <Label htmlFor="annotation-watched-only" className="inline-flex min-h-[44px] cursor-pointer items-center">Hanya yang dipantau</Label>
+                </div>
+                <div className="flex flex-col gap-1.5 text-sm font-semibold text-slate-700">
+                  <Label htmlFor="annotation-search">Cari catatan</Label>
+                  <Input
+                    id="annotation-search"
                     type="search"
                     value={annotationQuery}
                     onChange={(e) => { setAnnotationQuery(e.target.value); setAnnotationPage(1); }}
                     placeholder="Kata kunci catatan"
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal sm:w-56"
+                    className="min-h-[44px] w-full px-2.5 font-normal sm:w-56"
                   />
-                </label>
-                <a
-                  href={API_BASE + "api/annotations/export.csv?" + annotationExportParams.toString()}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
-                >
-                  Unduh CSV
-                </a>
+                </div>
+                <Button asChild variant="outline" className="min-h-[44px] px-3 font-semibold text-teal-800">
+                  <a href={API_BASE + "api/annotations/export.csv?" + annotationExportParams.toString()}>
+                    Unduh CSV
+                  </a>
+                </Button>
               </div>
               {annotationPanel.length === 0 ? (
                 <p className="py-4 text-sm text-slate-500">
                   Belum ada catatan yang cocok. Gunakan tombol Catat pada tabel produk atau daftar kategori untuk membuat catatan pertama.
                 </p>
               ) : (
-                <ul className="divide-y divide-slate-100">
-                  {annotationPanel.map((ann) => (
-                    <li key={ann._id} className="flex flex-wrap items-center gap-2 py-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium">{annotationLabelFor(ann)}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          <span className="font-semibold uppercase tracking-wide text-teal-800">{ann.status.replaceAll("_", " ")}</span>
-                          {ann.isWatched ? " · Dipantau" : ""}
-                          {" · Diubah "}{new Date(ann.updatedAt).toLocaleDateString("id-ID")}
-                        </p>
-                        {ann.note && <p className="mt-1 text-sm text-slate-700">{ann.note}</p>}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openAnnotationForm({ targetType: ann.targetType, targetKey: ann.targetKey, targetLabel: annotationLabelFor(ann), existing: ann })}
-                        className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
-                      >
-                        Ubah
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => askDeleteAnnotation(ann)}
-                        className="inline-flex min-h-[44px] items-center rounded-lg border border-red-300 px-3 text-sm font-semibold text-red-700 hover:bg-red-50"
-                      >
-                        Hapus
-                      </button>
-                    </li>
+                <ul>
+                  {annotationPanel.map((ann, index) => (
+                    <Fragment key={ann._id}>
+                      {index > 0 && <Separator />}
+                      <li className="flex flex-wrap items-center gap-2 py-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium">{annotationLabelFor(ann)}</p>
+                          <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
+                            <Badge variant="secondary" className="font-semibold uppercase tracking-wide text-teal-800">{ann.status.replaceAll("_", " ")}</Badge>
+                            {ann.isWatched ? <span>· Dipantau</span> : ""}
+                            <span>· Diubah{" "}{new Date(ann.updatedAt).toLocaleDateString("id-ID")}</span>
+                          </p>
+                          {ann.note && <p className="mt-1 text-sm text-slate-700">{ann.note}</p>}
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => openAnnotationForm({ targetType: ann.targetType, targetKey: ann.targetKey, targetLabel: annotationLabelFor(ann), existing: ann })}
+                          className="min-h-[44px] px-3 font-semibold text-teal-800"
+                        >
+                          Ubah
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          onClick={() => askDeleteAnnotation(ann)}
+                          className="min-h-[44px] px-3"
+                        >
+                          Hapus
+                        </Button>
+                      </li>
+                    </Fragment>
                   ))}
                 </ul>
               )}
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   disabled={annotationPage <= 1}
                   onClick={() => setAnnotationPage((p) => Math.max(p - 1, 1))}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                  className="min-h-[44px] px-3"
                 >
                   Sebelumnya
-                </button>
-                <span className="text-sm text-slate-600">
+                </Button>
+                <span className="text-sm tabular-nums text-slate-600">
                   Halaman {annotationPage} · {fmtFull.format(annotationTotal)} catatan
                 </span>
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   disabled={annotationPage * 10 >= annotationTotal}
                   onClick={() => setAnnotationPage((p) => p + 1)}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                  className="min-h-[44px] px-3"
                 >
                   Berikutnya
-                </button>
+                </Button>
               </div>
-            </article>
+              </CardContent>
+            </Card>
           </section>
         )}
 
+        <Separator />
         <footer
           id="sumber-data"
-          className="scroll-mt-20 border-t border-slate-200 pb-24 pt-4 text-sm leading-relaxed text-slate-600"
+          className="scroll-mt-20 pb-24 pt-4 text-sm leading-relaxed text-slate-600"
         >
           <p>Sumber data: Tokopedia Product and Review Dataset (Kaggle, 2025).</p>
         </footer>
       </div>
       {annotationForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="annotation-form-title">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
-            <h3 id="annotation-form-title" className="text-base font-semibold text-slate-900">
-              {annotationForm.mode === "edit" ? "Ubah catatan" : "Catat"}
-            </h3>
-            <p className="mt-1 line-clamp-2 text-sm text-slate-600">
-              {annotationForm.targetLabel}
-            </p>
-            <div className="mt-3 flex flex-col text-sm font-semibold text-slate-700">
-              Status tindak lanjut
+        <Dialog
+          open={Boolean(annotationForm)}
+          onOpenChange={(open) => {
+            if (!open) setAnnotationForm(null);
+          }}
+        >
+          <DialogContent className="max-w-md rounded-2xl p-5 shadow-xl">
+            <DialogHeader>
+              <DialogTitle className="text-base font-semibold text-slate-900">
+                {annotationForm.mode === "edit" ? "Ubah catatan" : "Catat"}
+              </DialogTitle>
+              <DialogDescription className="line-clamp-2 text-sm text-slate-600">
+                {annotationForm.targetLabel}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col text-sm font-semibold text-slate-700">
+              <Label htmlFor="annotation-status">Status tindak lanjut</Label>
               <Select
                 value={annotationForm.status}
                 onValueChange={(v) => setAnnotationForm((f) => ({ ...f, status: v }))}
               >
-                <SelectTrigger aria-label="Status tindak lanjut" className="mt-1 w-full font-normal">
+                <SelectTrigger id="annotation-status" aria-label="Status tindak lanjut" className="mt-1 w-full font-normal">
                   <SelectValue placeholder="Perlu dicek" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1479,64 +1560,73 @@ export default function App() {
                 </SelectContent>
               </Select>
             </div>
-            <label className="mt-2 flex min-h-[44px] items-center gap-2 text-sm font-medium text-slate-700">
-              <input
-                type="checkbox"
+            <div className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-slate-700">
+              <Checkbox
+                id="annotation-form-watched"
                 checked={annotationForm.isWatched}
-                onChange={(e) => setAnnotationForm((f) => ({ ...f, isWatched: e.target.checked }))}
-                className="h-5 w-5"
+                onCheckedChange={(checked) => setAnnotationForm((f) => ({ ...f, isWatched: checked === true }))}
               />
-              {annotationForm.targetType === "product" ? "Pantau produk ini" : "Pantau kategori ini"}
-            </label>
-            <label className="mt-1 flex flex-col text-sm font-semibold text-slate-700">
-              Catatan
-              <textarea
+              <Label htmlFor="annotation-form-watched" className="inline-flex min-h-[44px] cursor-pointer items-center">
+                {annotationForm.targetType === "product" ? "Pantau produk ini" : "Pantau kategori ini"}
+              </Label>
+            </div>
+            <div className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+              <Label htmlFor="annotation-note">Catatan</Label>
+              <Textarea
+                id="annotation-note"
                 value={annotationForm.note}
                 maxLength={500}
                 rows={4}
                 onChange={(e) => setAnnotationForm((f) => ({ ...f, note: e.target.value }))}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal"
+                className="w-full px-2.5 font-normal"
               />
-            </label>
-            <p className="mt-1 text-right text-xs text-slate-500">{annotationForm.note.length}/500</p>
+            </div>
+            <p className="text-right text-xs tabular-nums text-slate-500">{annotationForm.note.length}/500</p>
             {annotationForm.error && (
-              <p role="alert" className="mt-2 text-sm text-red-700">{annotationForm.error}</p>
+              <Alert variant="destructive">
+                <AlertDescription>{annotationForm.error}</AlertDescription>
+              </Alert>
             )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
+            <DialogFooter className="gap-2">
+              <Button
                 type="button"
+                variant="outline"
                 onClick={() => setAnnotationForm(null)}
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-[44px] px-4"
               >
                 Batal
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={submitAnnotation}
-                className="inline-flex min-h-[44px] items-center rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800"
+                className="min-h-[44px] px-4"
               >
                 Simpan catatan
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
       {confirmDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
-            <h3 id="confirm-title" className="text-base font-semibold text-slate-900">{confirmDialog.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{confirmDialog.message}</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setConfirmDialog(null)}
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
+        <AlertDialog
+          open={Boolean(confirmDialog)}
+          onOpenChange={(open) => {
+            if (!open) setConfirmDialog(null);
+          }}
+        >
+          <AlertDialogContent className="max-w-md">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{confirmDialog.title}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {confirmDialog.message}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel autoFocus className="min-h-[44px] px-4">
                 Batal
-              </button>
-              <button
-                type="button"
+              </AlertDialogCancel>
+              <AlertDialogAction
+                className="min-h-[44px] px-4"
                 onClick={async () => {
                   const dialog = confirmDialog;
                   setConfirmDialog(null);
@@ -1546,23 +1636,24 @@ export default function App() {
                     setActionMessage("Tindakan gagal. Coba lagi.");
                   }
                 }}
-                className="inline-flex min-h-[44px] items-center rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700"
               >
                 {confirmDialog.confirmLabel || "Hapus"}
-              </button>
-            </div>
-          </div>
-        </div>
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
+      <Toaster />
+
       {showBackToTop && (
-        <button
+        <Button
           type="button"
           onClick={scrollToTop}
           aria-label="Kembali ke atas"
-          className="fixed bottom-4 right-4 z-40 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-teal-700 px-4 text-sm font-semibold text-white shadow-lg hover:bg-teal-800"
+          className="fixed bottom-4 right-4 z-40 min-h-[44px] min-w-[44px] rounded-full px-4 shadow-lg"
         >
           ↑ Atas
-        </button>
+        </Button>
       )}
     </div>
   );

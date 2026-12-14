@@ -41,3 +41,4 @@ Preconditions:
 - `targetKeys` on the list endpoint requires a valid `targetType` in the same request. Product keys must be numeric and category keys must be slugs.
 - Unique indexes are created idempotently before the first user-collection operation. A duplicate-key failure from MongoDB is translated to 409 in exactly one place per resource.
 - Test documents use clearly named values starting with `Baku`. Never verify CRUD against a production deployment database, and always delete what the recipe created.
+- The annotation form and the delete confirmation are shadcn/Radix Dialogs rendered in a portal, so take a fresh snapshot after opening them before looking for their fields. Accessible names are unchanged: the dialog titles are `Catat` / `Ubah catatan` and the confirmation titles, `Batal` still closes by button or Escape, and the watched checkbox is still named by its label (`Pantau produk ini` / `Pantau kategori ini`, panel filter `Hanya yang dipantau`).
