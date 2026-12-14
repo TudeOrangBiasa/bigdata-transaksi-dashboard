@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Bar,
   BarChart,
   CartesianGrid,
@@ -675,8 +682,7 @@ export default function App() {
 
   const cardClass =
     "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
-  const selectClass =
-    "mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm sm:w-52";
+  const selectClass = "mt-1.5 w-full sm:w-52";
 
   const navLinkClass = (id) =>
     "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-2.5 text-xs font-medium sm:px-3 sm:text-sm " +
@@ -747,47 +753,56 @@ export default function App() {
         </header>
 
         <section ref={filterCardRef} className={cardClass + " mt-4 flex flex-wrap items-end gap-5"}>
-          <label className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
+          <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
             Kategori
-            <select
-              className={selectClass}
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
+            <Select
+              value={category || "__all"}
+              onValueChange={(v) => setCategory(v === "__all" ? "" : v)}
             >
-              <option value="">Semua kategori</option>
-              {filters.categories.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
+              <SelectTrigger aria-label="Kategori" className={selectClass}>
+                <SelectValue placeholder="Semua kategori" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all">Semua kategori</SelectItem>
+                {filters.categories.map((c) => (
+                  <SelectItem key={c.slug} value={c.slug}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
             Tahun review
-            <select
-              className={selectClass}
-              value={year}
-              onChange={(e) => setYear(e.target.value)}
+            <Select
+              value={year || "__all"}
+              onValueChange={(v) => setYear(v === "__all" ? "" : v)}
             >
-              <option value="">Semua tahun</option>
-              {filters.years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
+              <SelectTrigger aria-label="Tahun review" className={selectClass}>
+                <SelectValue placeholder="Semua tahun" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all">Semua tahun</SelectItem>
+                {filters.years.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
             Tren per
-            <select
-              className={selectClass}
-              value={granularity}
-              onChange={(e) => setGranularity(e.target.value)}
-            >
-              <option value="month">Per bulan</option>
-              <option value="year">Per tahun</option>
-            </select>
-          </label>
+            <Select value={granularity} onValueChange={setGranularity}>
+              <SelectTrigger aria-label="Tren per" className={selectClass}>
+                <SelectValue placeholder="Per bulan" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="month">Per bulan</SelectItem>
+                <SelectItem value="year">Per tahun</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <button
             type="button"
             onClick={resetFilters}
@@ -1143,24 +1158,25 @@ export default function App() {
                       className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal sm:w-64"
                     />
                   </label>
-                  <label className="flex flex-col text-sm font-semibold text-slate-700">
+                  <div className="flex flex-col text-sm font-semibold text-slate-700">
                     Urutkan
-                    <select
-                      value={productSort}
-                      onChange={(e) => setProductSort(e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal sm:w-56"
-                    >
-                      <option value="reviewCount_desc">Paling banyak direview</option>
-                      <option value="reviewCount_asc">Paling sedikit direview</option>
-                      <option value="avgRating_desc">Rating tertinggi</option>
-                      <option value="avgRating_asc">Rating terendah</option>
-                      <option value="lowRatingShare_desc">Keluhan (1-2) tertinggi</option>
-                      <option value="positiveShare_desc">Positif tertinggi</option>
-                      <option value="priceIdr_asc">Harga terendah</option>
-                      <option value="priceIdr_desc">Harga tertinggi</option>
-                      <option value="name_asc">Nama A-Z</option>
-                    </select>
-                  </label>
+                    <Select value={productSort} onValueChange={setProductSort}>
+                      <SelectTrigger aria-label="Urutkan" className="mt-1.5 w-full font-normal sm:w-56">
+                        <SelectValue placeholder="Paling banyak direview" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="reviewCount_desc">Paling banyak direview</SelectItem>
+                        <SelectItem value="reviewCount_asc">Paling sedikit direview</SelectItem>
+                        <SelectItem value="avgRating_desc">Rating tertinggi</SelectItem>
+                        <SelectItem value="avgRating_asc">Rating terendah</SelectItem>
+                        <SelectItem value="lowRatingShare_desc">Keluhan (1-2) tertinggi</SelectItem>
+                        <SelectItem value="positiveShare_desc">Positif tertinggi</SelectItem>
+                        <SelectItem value="priceIdr_asc">Harga terendah</SelectItem>
+                        <SelectItem value="priceIdr_desc">Harga tertinggi</SelectItem>
+                        <SelectItem value="name_asc">Nama A-Z</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <a
                     href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}
                     className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
@@ -1328,19 +1344,23 @@ export default function App() {
                 Catatan tindak lanjut pribadi untuk produk dan kategori.
               </p>
               <div className="mb-3 flex flex-wrap items-end gap-3">
-                <label className="flex flex-col text-sm font-semibold text-slate-700">
+                <div className="flex flex-col text-sm font-semibold text-slate-700">
                   Status
-                  <select
-                    value={annotationStatus}
-                    onChange={(e) => { setAnnotationStatus(e.target.value); setAnnotationPage(1); }}
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal sm:w-48"
+                  <Select
+                    value={annotationStatus || "__all"}
+                    onValueChange={(v) => { setAnnotationStatus(v === "__all" ? "" : v); setAnnotationPage(1); }}
                   >
-                    <option value="">Semua status</option>
-                    <option value="perlu_dicek">Perlu dicek</option>
-                    <option value="dipantau">Dipantau</option>
-                    <option value="selesai">Selesai</option>
-                  </select>
-                </label>
+                    <SelectTrigger aria-label="Status" className="mt-1.5 w-full font-normal sm:w-48">
+                      <SelectValue placeholder="Semua status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all">Semua status</SelectItem>
+                      <SelectItem value="perlu_dicek">Perlu dicek</SelectItem>
+                      <SelectItem value="dipantau">Dipantau</SelectItem>
+                      <SelectItem value="selesai">Selesai</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-slate-700">
                   <input
                     type="checkbox"
@@ -1443,18 +1463,22 @@ export default function App() {
             <p className="mt-1 line-clamp-2 text-sm text-slate-600">
               {annotationForm.targetLabel}
             </p>
-            <label className="mt-3 flex flex-col text-sm font-semibold text-slate-700">
+            <div className="mt-3 flex flex-col text-sm font-semibold text-slate-700">
               Status tindak lanjut
-              <select
+              <Select
                 value={annotationForm.status}
-                onChange={(e) => setAnnotationForm((f) => ({ ...f, status: e.target.value }))}
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal"
+                onValueChange={(v) => setAnnotationForm((f) => ({ ...f, status: v }))}
               >
-                <option value="perlu_dicek">Perlu dicek</option>
-                <option value="dipantau">Dipantau</option>
-                <option value="selesai">Selesai</option>
-              </select>
-            </label>
+                <SelectTrigger aria-label="Status tindak lanjut" className="mt-1 w-full font-normal">
+                  <SelectValue placeholder="Perlu dicek" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="perlu_dicek">Perlu dicek</SelectItem>
+                  <SelectItem value="dipantau">Dipantau</SelectItem>
+                  <SelectItem value="selesai">Selesai</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <label className="mt-2 flex min-h-[44px] items-center gap-2 text-sm font-medium text-slate-700">
               <input
                 type="checkbox"

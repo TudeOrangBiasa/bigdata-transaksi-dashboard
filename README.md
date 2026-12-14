@@ -32,6 +32,7 @@ Hasil akhirnya adalah dashboard satu halaman untuk membaca kesehatan produk dan 
 | Sentimen teks | Leksikon rule-based (`src/sentiment.js`) | Memberi skor dan label positif, negatif, atau campuran dari kata positif dan negatif review Bahasa Indonesia, dengan penanganan negasi |
 | API server | Node.js + Express | Menyediakan tujuh endpoint agregasi dan menyajikan build frontend dalam satu proses |
 | Frontend | React + Vite | Menampilkan filter dinamis, kartu ringkasan, dan tabel produk teratas |
+| Komponen UI | shadcn/ui dengan Radix Select dan ikon Lucide | Dropdown filter, urutan tabel, dan status dengan perilaku keyboard dan portal yang aksesibel |
 | Grafik | Recharts | Menggambar grafik garis tren review dan grafik batang review per kategori |
 | Tampilan | Tailwind CSS | Tata letak dashboard yang responsif |
 | Deploy | Docker | Satu image berisi API, build frontend, dan static server agar mudah dijalankan di server mana pun |
