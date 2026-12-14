@@ -156,6 +156,14 @@ export default function App() {
   const [filterCardVisible, setFilterCardVisible] = useState(true);
   const filterCardRef = useRef(null);
   const navLinksRef = useRef(null);
+  const presetToggleRef = useRef(null);
+  const topHeadingRef = useRef(null);
+  const annotationTriggerRef = useRef(null);
+  const confirmTriggerRef = useRef(null);
+  const confirmFallbackRef = useRef(null);
+  const confirmActionRef = useRef(false);
+  const productsPageInfoRef = useRef(null);
+  const annotationsPageInfoRef = useRef(null);
   const [productQuery, setProductQuery] = useState("");
   const [debouncedProductQuery, setDebouncedProductQuery] = useState("");
   const [productSort, setProductSort] = useState("reviewCount_desc");
@@ -446,6 +454,9 @@ export default function App() {
       setShowPresetForm(false);
       setActionMessage("Tampilan tersimpan.");
       reloadPresets();
+      // Tombol Simpan di form hilang bersama form, kembalikan fokus
+      // ke tombol pemicu agar tidak jatuh ke body.
+      presetToggleRef.current?.focus({ preventScroll: true });
     } catch (err) {
       setPresetError(
         String(err.message).includes("409")
@@ -456,6 +467,9 @@ export default function App() {
   }
 
   function askDeletePreset(preset) {
+    confirmTriggerRef.current = document.activeElement;
+    confirmFallbackRef.current = "presetToggle";
+    confirmActionRef.current = false;
     setConfirmDialog({
       title: "Hapus tampilan",
       message: 'Hapus tampilan "' + preset.name + '"? Tindakan ini tidak bisa dibatalkan.',
@@ -469,6 +483,7 @@ export default function App() {
   }
 
   function openAnnotationForm({ targetType, targetKey, targetLabel, existing }) {
+    annotationTriggerRef.current = document.activeElement;
     setAnnotationForm({
       targetType,
       targetKey,
@@ -548,6 +563,9 @@ export default function App() {
   }
 
   function askDeleteAnnotation(ann) {
+    confirmTriggerRef.current = document.activeElement;
+    confirmFallbackRef.current = "panel";
+    confirmActionRef.current = false;
     const label = annotationLabelFor(ann);
     setConfirmDialog({
       title: "Hapus catatan",
@@ -700,6 +718,9 @@ export default function App() {
     setCategory("");
     setYear("");
     setGranularity("month");
+    // Tombol Reset hilang dari DOM begitu filter kosong, jadi fokus
+    // dipindah ke combobox pertama agar tidak jatuh ke body.
+    document.getElementById("filter-category")?.focus();
   }
   const activeCategory = filters.categories.find((c) => c.slug === category);
   const activeChips = [
@@ -729,11 +750,15 @@ export default function App() {
   annotationExportParams.set("page", String(annotationPage));
   annotationExportParams.set("pageSize", "10");
 
-  const scrollToTop = () =>
+  const scrollToTop = () => {
     window.scrollTo({
       top: 0,
       behavior: prefersReducedMotion() ? "auto" : "smooth",
     });
+    // Tombol ini hilang dari DOM begitu halaman mencapai atas, jadi
+    // fokus dipindah ke judul halaman agar tidak jatuh ke body.
+    topHeadingRef.current?.focus({ preventScroll: true });
+  };
 
   const selectClass = "mt-2 w-full sm:w-52";
 
@@ -747,7 +772,7 @@ export default function App() {
     <div className="min-h-screen text-foreground">
       <a
         href="#konten-utama"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         Lewati ke konten utama
       </a>
@@ -800,7 +825,7 @@ export default function App() {
       <div className="mx-auto max-w-6xl px-4 sm:px-5">
         <header className="flex flex-wrap items-start justify-between gap-2 pb-2 pt-4">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold leading-tight">
+            <h1 ref={topHeadingRef} tabIndex={-1} className="rounded-md text-2xl font-bold leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
               Dashboard Sentimen Review Tokopedia
             </h1>
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">
@@ -879,6 +904,7 @@ export default function App() {
           <Button
             type="button"
             variant="outline"
+            ref={presetToggleRef}
             onClick={() => setShowPresetForm((v) => !v)}
             className="min-h-[44px] px-4"
           >
@@ -920,7 +946,7 @@ export default function App() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => { setShowPresetForm(false); setPresetError(""); }}
+                onClick={() => { setShowPresetForm(false); setPresetError(""); presetToggleRef.current?.focus({ preventScroll: true }); }}
                 className="min-h-[44px] px-4"
               >
                 Batal
@@ -962,7 +988,7 @@ export default function App() {
           </Alert>
         )}
 
-        <main id="konten-utama" tabIndex={-1} className="pb-2 pt-4">
+        <main id="konten-utama" tabIndex={-1} className="rounded-md pb-2 pt-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
           {loading && !summary && (
             <div role="status" aria-label="Memuat agregasi review dari MongoDB" className="pt-2">
               <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3" aria-hidden="true">
@@ -1030,7 +1056,8 @@ export default function App() {
 
             <section
               id="ringkasan"
-              className="mb-6 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
+              tabIndex={-1}
+              className="mb-6 grid scroll-mt-20 grid-cols-1 gap-4 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:grid-cols-3"
             >
               <Card className="rounded-2xl shadow-sm">
                 <CardHeader>
@@ -1122,7 +1149,8 @@ export default function App() {
 
             <section
               id="tren-kategori"
-              className="mb-6 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
+              tabIndex={-1}
+              className="mb-6 grid scroll-mt-20 grid-cols-1 gap-4 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:grid-cols-3"
             >
               <Card className="rounded-2xl shadow-sm lg:col-span-2">
                 <CardHeader className="pb-2">
@@ -1197,7 +1225,8 @@ export default function App() {
 
             <section
               id="produk-penyebab"
-              className="mb-6 grid scroll-mt-20 grid-cols-1 items-start gap-4 lg:grid-cols-3"
+              tabIndex={-1}
+              className="mb-6 grid scroll-mt-20 grid-cols-1 items-start gap-4 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:grid-cols-3"
             >
               <Card className="rounded-2xl shadow-sm lg:col-span-2">
                 <CardHeader className="pb-2">
@@ -1315,19 +1344,31 @@ export default function App() {
                     type="button"
                     variant="outline"
                     disabled={productsPage <= 1}
-                    onClick={() => setProductsPage((p) => Math.max(p - 1, 1))}
+                    onClick={() => {
+                      const prevPage = Math.max(productsPage - 1, 1);
+                      setProductsPage(prevPage);
+                      if (prevPage <= 1) {
+                        window.setTimeout(() => productsPageInfoRef.current?.focus({ preventScroll: true }), 0);
+                      }
+                    }}
                     className="min-h-[44px] px-3"
                   >
                     Sebelumnya
                   </Button>
-                  <span className="text-sm tabular-nums text-muted-foreground">
+                  <span ref={productsPageInfoRef} tabIndex={-1} className="rounded-sm text-sm tabular-nums text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                     Halaman {productsPage} dari {productsTotalPages || 1} · {fmtFull.format(productsTotal)} produk
                   </span>
                   <Button
                     type="button"
                     variant="outline"
                     disabled={productsPage >= productsTotalPages}
-                    onClick={() => setProductsPage((p) => p + 1)}
+                    onClick={() => {
+                      const nextPage = productsPage + 1;
+                      setProductsPage(nextPage);
+                      if (nextPage >= productsTotalPages) {
+                        window.setTimeout(() => productsPageInfoRef.current?.focus({ preventScroll: true }), 0);
+                      }
+                    }}
                     className="min-h-[44px] px-3"
                   >
                     Berikutnya
@@ -1379,7 +1420,7 @@ export default function App() {
         </main>
 
         {summary && (
-          <section id="catatan-pengguna" className="mb-6 scroll-mt-20">
+          <section id="catatan-pengguna" tabIndex={-1} className="mb-6 scroll-mt-20 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <Card className="rounded-2xl shadow-sm">
               <CardHeader className="pb-2">
                 <CardTitle>
@@ -1395,7 +1436,7 @@ export default function App() {
                   Belum ada yang ditandai.{" "}
                   <a
                     href="#produk-penyebab"
-                    className="font-semibold text-primary underline-offset-4 hover:underline"
+                    className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     Pilih produk atau kategori untuk ditandai
                   </a>{" "}
@@ -1491,19 +1532,31 @@ export default function App() {
                   type="button"
                   variant="outline"
                   disabled={annotationPage <= 1}
-                  onClick={() => setAnnotationPage((p) => Math.max(p - 1, 1))}
+                  onClick={() => {
+                    const prevPage = Math.max(annotationPage - 1, 1);
+                    setAnnotationPage(prevPage);
+                    if (prevPage <= 1) {
+                      window.setTimeout(() => annotationsPageInfoRef.current?.focus({ preventScroll: true }), 0);
+                    }
+                  }}
                   className="min-h-[44px] px-3"
                 >
                   Sebelumnya
                 </Button>
-                <span className="text-sm tabular-nums text-muted-foreground">
+                <span ref={annotationsPageInfoRef} tabIndex={-1} className="rounded-sm text-sm tabular-nums text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                   Halaman {annotationPage} · {fmtFull.format(annotationTotal)} catatan
                 </span>
                 <Button
                   type="button"
                   variant="outline"
                   disabled={annotationPage * 10 >= annotationTotal}
-                  onClick={() => setAnnotationPage((p) => p + 1)}
+                  onClick={() => {
+                    const nextPage = annotationPage + 1;
+                    setAnnotationPage(nextPage);
+                    if (nextPage * 10 >= annotationTotal) {
+                      window.setTimeout(() => annotationsPageInfoRef.current?.focus({ preventScroll: true }), 0);
+                    }
+                  }}
                   className="min-h-[44px] px-3"
                 >
                   Berikutnya
@@ -1535,7 +1588,16 @@ export default function App() {
             if (!open) setAnnotationForm(null);
           }}
         >
-          <DialogContent className="max-w-md rounded-2xl p-4 shadow-xl sm:p-6">
+          <DialogContent
+            className="max-w-md rounded-2xl p-4 shadow-xl sm:p-6"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const trigger = annotationTriggerRef.current;
+              if (trigger && trigger !== document.body && document.contains(trigger)) {
+                trigger.focus({ preventScroll: true });
+              }
+            }}
+          >
             <DialogHeader>
               <DialogTitle>
                 {annotationForm.mode === "edit" ? "Ubah tanda" : "Tandai item"}
@@ -1614,7 +1676,25 @@ export default function App() {
             if (!open) setConfirmDialog(null);
           }}
         >
-          <AlertDialogContent className="max-w-md">
+          <AlertDialogContent
+            className="max-w-md"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (confirmActionRef.current) {
+                confirmActionRef.current = false;
+                if (confirmFallbackRef.current === "presetToggle") {
+                  presetToggleRef.current?.focus({ preventScroll: true });
+                } else {
+                  document.getElementById("catatan-pengguna")?.focus({ preventScroll: true });
+                }
+                return;
+              }
+              const trigger = confirmTriggerRef.current;
+              if (trigger && trigger !== document.body && document.contains(trigger)) {
+                trigger.focus({ preventScroll: true });
+              }
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>{confirmDialog.title}</AlertDialogTitle>
               <AlertDialogDescription>
@@ -1629,6 +1709,7 @@ export default function App() {
                 className="min-h-[44px] px-4"
                 onClick={async () => {
                   const dialog = confirmDialog;
+                  confirmActionRef.current = true;
                   setConfirmDialog(null);
                   try {
                     await dialog.onConfirm();
@@ -1653,7 +1734,7 @@ export default function App() {
                 key={seg.id}
                 href={seg.href}
                 aria-current={seg.active ? "true" : undefined}
-                className={seg.active ? "rounded-full bg-background px-3 py-1.5 text-foreground shadow" : "rounded-full px-3 py-1.5 text-muted-foreground"}
+                className={(seg.active ? "rounded-full bg-background px-3 py-1.5 text-foreground shadow" : "rounded-full px-3 py-1.5 text-muted-foreground") + " focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"}
               >
                 {seg.label}
               </a>
