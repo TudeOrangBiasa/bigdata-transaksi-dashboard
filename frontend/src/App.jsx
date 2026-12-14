@@ -174,7 +174,7 @@ export default function App() {
   const healthText = health
     ? "Koleksi bigdata_transaksi.transactions berisi " +
       fmtFull.format(health.count) +
-      " dokumen dari MongoDB lokal (service lerd mongo, port 27017)." +
+      " dokumen dari MongoDB." +
       (health.count !== 1000000
         ? " Jumlah ini bukan dataset penuh 1.000.000 baris. Jalankan importer terhadap berkas penuh untuk menggantinya."
         : " Jumlah ini sama dengan dataset penuh modul MERN.")
