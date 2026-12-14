@@ -18,7 +18,7 @@ export default [
     },
   },
   {
-    files: ["src/**/*.js", "scripts/**/*.js"],
+    files: ["src/**/*.js", "scripts/**/*.js", "scripts/**/*.mjs"],
     languageOptions: {
       globals: globals.node,
       parserOptions: {

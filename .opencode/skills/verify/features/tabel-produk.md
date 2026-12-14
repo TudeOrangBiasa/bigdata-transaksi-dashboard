@@ -32,3 +32,4 @@ Preconditions:
 - Prices are scrape-time snapshots. A price that looks wrong against today's marketplace listing is not a bug.
 - Long product names wrap to two lines in the name cell (`line-clamp-2`). Assert on the API `productName`, not on the visually truncated text.
 - `positiveShare` divides by classified reviews only. A product can show a high share with very few classified reviews. Check `reviewCount` (all reviews) before trusting the share.
+- The row action button is named `Tandai` when the product has no annotation and `Ubah tanda` when it does. Do not drive it as `Catat` or plain `Ubah`.

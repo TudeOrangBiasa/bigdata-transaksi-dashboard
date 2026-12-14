@@ -30,7 +30,7 @@ Hasil akhirnya adalah dashboard satu halaman untuk membaca kesehatan produk dan 
 | Penyimpanan dan agregasi | MongoDB | Menyimpan koleksi `products` dan `reviews`, menghitung semua metrik dashboard lewat aggregation pipeline |
 | Import data | Node.js + `stream-json` | Membaca berkas JSON 663 MB secara streaming per objek produk, meledakkan review, deduplikasi, dan pengayaan sentimen |
 | Sentimen teks | Leksikon rule-based (`src/sentiment.js`) | Memberi skor dan label positif, negatif, atau campuran dari kata positif dan negatif review Bahasa Indonesia, dengan penanganan negasi |
-| API server | Node.js + Express | Menyediakan tujuh endpoint agregasi dan menyajikan build frontend dalam satu proses |
+| API server | Node.js + Express | Menyediakan endpoint agregasi, daftar produk berpaginasi, CRUD preset dan anotasi, dan menyajikan build frontend dalam satu proses |
 | Frontend | React + Vite | Menampilkan filter dinamis, kartu ringkasan, dan tabel produk teratas |
 | Komponen UI | shadcn/ui SDK di atas Radix (Select, Dialog, Checkbox, Label, Slot, Separator) dengan ikon Lucide | Seluruh elemen interaktif dan penampil terstruktur dashboard: Button, Input, Textarea, Card, Table, Badge, Alert, Skeleton, dan Spinner, dengan perilaku keyboard, fokus, dan portal yang aksesibel |
 | Grafik | Recharts | Menggambar grafik garis tren review dan grafik batang review per kategori |
@@ -267,18 +267,17 @@ Status anotasi adalah enum `perlu_dicek`, `dipantau`, atau `selesai`. `isWatched
 
 ## Fitur dashboard
 
-- Kartu ringkasan: total review, rata-rata rating, persentase sentimen positif dari review terklasifikasi, dan jumlah review rating rendah.
+- Tiga kartu keputusan di Ringkasan: kategori yang perlu diperbaiki dulu beserta keluhan utamanya, kepuasan dan respon penjual (persentase positif, keluhan 1-2, dan rasio balasan penjual dari basis ulasan berteks), serta volume review dengan rata-rata rating dan puncak periode.
 - Grafik garis tren per bulan (atau per tahun lewat pilihan Tren per) yang menampilkan total review dan rating rendah sekaligus, dengan titik puncak volume review ditandai.
-- Grafik batang horizontal jumlah review per kategori teratas, dengan ringkasan rata-rata rating, persentase positif, dan persentase rating rendah per kategori.
+- Grafik batang horizontal jumlah review per kategori teratas, dengan ringkasan rata-rata rating, persentase positif, dan persentase rating rendah per kategori. Legenda rating rendah tertinggi hanya tampil bila kategori berisiko termasuk dalam delapan kategori yang digambar.
 - Panel penyebab rating rendah: alasan terstruktur terbanyak beserta pangsa dan batang proporsinya.
 - Tabel produk paling banyak direview: harga snapshot, jumlah review, rata-rata rating, dan persentase positif.
 - Filter kategori dan tahun yang berlaku untuk semua kartu, grafik, tabel, dan panel.
-- Bilah navigasi lengket untuk lompat antar bagian (Ringkasan, Tren & Kategori, Produk & Penyebab, Catatan Owner, Catatan Saya, Sumber Data) dengan penanda bagian yang sedang dibaca, plus tombol kembali ke atas.
+- Bilah navigasi lengket untuk lompat antar bagian (Ringkasan, Tren & Kategori, Produk & Keluhan, Tindak Lanjut) dengan penanda bagian yang sedang dibaca, plus tombol kembali ke atas.
 - Tombol reset filter yang hanya satu terlihat pada satu posisi gulir, ringkasan filter aktif pada bilah navigasi saat kartu filter tergulir keluar, dan filter yang ikut tercatat di URL sehingga tampilan terfilter bisa dibagikan dan tetap ada setelah halaman dimuat ulang.
 - Tabel produk yang bisa dicari namanya, diurutkan lewat sort allowlist server, dinavigasi per halaman, dan diunduh sebagai CSV halaman aktif.
 - Preset tampilan filter yang disimpan pengguna, diterapkan dengan satu klik, dan dihapus lewat dialog konfirmasi.
-- Catatan keputusan per produk dan per kategori dengan status tindak lanjut dan pilihan pantauan, lengkap dengan panel Catatan dan pantauan saya yang bisa difilter, dicari, dinavigasi, diubah, dihapus, dan diekspor sebagai CSV.
-- Ringkasan temuan untuk owner yang dibuat dari angka terfilter dengan prioritas kategori berisiko, keluhan utama, dan rasio balasan penjual di urutan teratas, diikuti ringkasan sentimen, kategori terpadat, periode teramai, dan produk teramai.
+- Catatan keputusan per produk dan per kategori dengan status tindak lanjut dan pilihan pantauan, lengkap dengan panel Tindak Lanjut Saya. Panel menampilkan chip hitungan per status (Perlu dicek, Dipantau, Selesai) yang bisa diklik untuk menyaring daftar, hanya tampilkan panduan satu langkah ke bagian Produk dan Keluhan saat masih nol catatan, dan saat ada catatan bisa difilter, dicari, dinavigasi, diubah, dihapus, dan diekspor sebagai CSV.
 
 ## Hasil agregasi kunci (review unik, terverifikasi)
 
@@ -350,9 +349,12 @@ bigdata-transaksi-dashboard/
     src/
       main.jsx
       index.css         (Tailwind dan token shadcn)
-      App.jsx           (fetch API, Recharts, tabel, panel penyebab, catatan owner)
+      App.jsx           (fetch API, Recharts, tabel, panel penyebab, panel Tindak Lanjut Saya)
       components/ui/    (Button, Select, Dialog, AlertDialog, Card, Table, dan komponen shadcn lain)
       lib/utils.js      (helper cn untuk menggabung kelas)
+      lib/format.js     (format angka id-ID bersama)
+      lib/worst-case-data.js (fixture dev ?data=worst|empty|one)
+      components/charts.jsx (grafik tren dan kategori, lazy)
   dist/                 (hasil npm run build, disajikan server production)
   data/                 (berkas dataset 663 MB, tidak ikut repo)
   scripts/

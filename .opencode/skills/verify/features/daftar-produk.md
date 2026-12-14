@@ -34,4 +34,5 @@ Preconditions:
 - Sort values outside the allowlist are a 400, not a silent default. The dashboard filter selects keep their fail-open behavior on old endpoints, but this endpoint is fail-closed by design.
 - `priceIdr` null sorts by MongoDB null order inside the price sort keys. A dash in the UI still means the source price was `None`, never zero.
 - Page numbers beyond the last page return empty `data` with the real `total`, not an error.
+- By keyboard, `Berikutnya` keeps focus on itself between pages, but landing on the last page disables it and moves focus to the `Halaman … produk` text (likewise `Sebelumnya` on page 1). The same-page CSV export always carries the page the controls currently show.
 - The tie-breaker is always `productId` ascending and cannot be selected away, so identical requests must return identical rows in identical order.

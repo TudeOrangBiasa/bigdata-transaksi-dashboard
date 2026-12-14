@@ -15,13 +15,6 @@ export const REVIEWS_COLLECTION = "reviews";
 export const SAVED_FILTERS_COLLECTION = "saved_filters";
 export const ANNOTATIONS_COLLECTION = "annotations";
 
-// Wilayah tulis hanya boleh memakai allowlist ini. Importer tidak pernah
-// menyentuh koleksi pengguna karena hanya mengosongkan products dan reviews.
-export const USER_COLLECTIONS = new Set([
-  SAVED_FILTERS_COLLECTION,
-  ANNOTATIONS_COLLECTION,
-]);
-
 // Dashboard belum memiliki autentikasi. Nilai pemilik tunggal diturunkan
 // server dari environment dan tidak pernah diterima dari client.
 export const OWNER_ID = process.env.DASHBOARD_OWNER_ID || "dashboard-owner";
@@ -54,7 +47,12 @@ let client = null;
 export async function getDb() {
   if (!client) {
     client = new MongoClient(uri);
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (err) {
+      client = null;
+      throw err;
+    }
   }
   return client.db(DATABASE_NAME);
 }
