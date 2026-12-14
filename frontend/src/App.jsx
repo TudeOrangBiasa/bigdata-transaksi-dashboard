@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -52,36 +52,39 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  ReferenceDot,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { fmtFull, fmt1, fmtPrice } from "@/lib/format";
+import { getFixtureData } from "@/lib/worst-case-data";
 
-const BAR_DEFAULT = "#0f766e";
-const BAR_RISK = "#e11d48";
+const TrendChart = lazy(() =>
+  import("@/components/charts").then((m) => ({ default: m.TrendChart })),
+);
+const CategoryBarChart = lazy(() =>
+  import("@/components/charts").then((m) => ({ default: m.CategoryBarChart })),
+);
 
-const fmtFull = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-const fmt1 = (v) =>
-  new Intl.NumberFormat("id-ID", {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(v);
-const fmtAxis = (v) => {
-  if (Math.abs(v) >= 1e6) return `${fmt1(v / 1e6)} jt`;
-  if (Math.abs(v) >= 1e3) return `${fmt1(v / 1e3)} rb`;
-  return `${v}`;
-};
-const fmtPrice = (v) =>
-  v == null ? "-" : "Rp " + fmtFull.format(v);
+// Mode data demo hanya aktif bila parameter data hadir di URL, misalnya
+// ?data=worst atau ?data=empty. Tanpa parameter, dashboard selalu memakai
+// data API asli seperti biasa.
+const DATA_PARAMS =
+  typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search)
+    : new URLSearchParams();
+const DATA_MODE_RAW = DATA_PARAMS.get("data") || "demo";
+const DATA_MODE = ["worst", "empty", "one"].includes(DATA_MODE_RAW)
+  ? DATA_MODE_RAW
+  : "demo";
+const DEMO_SEGMENTS = ["demo", "worst", "empty", "one"].map((id) => {
+  const params = new URLSearchParams(DATA_PARAMS);
+  if (id === "demo") params.delete("data");
+  else params.set("data", id);
+  const qs = params.toString();
+  return {
+    id,
+    label: id === "demo" ? "Demo" : id === "worst" ? "Worst case" : id === "empty" ? "Empty" : "One",
+    href: (typeof window !== "undefined" ? window.location.pathname : "/") + (qs ? "?" + qs : ""),
+    active: DATA_MODE === id,
+  };
+});
 
 // API selalu satu origin dengan halaman. BASE_URL mengikuti vite base,
 // jadi fetch tetap benar saat aplikasi disajikan di bawah subpath.
@@ -189,6 +192,7 @@ export default function App() {
   const [granularity, setGranularity] = useState(
     () => readInitialFilters().granularity,
   );
+  const fixture = getFixtureData(DATA_MODE);
   const [filters, setFilters] = useState({ categories: [], years: [] });
   const [health, setHealth] = useState(null);
   const [summary, setSummary] = useState(null);
@@ -230,6 +234,11 @@ export default function App() {
   const [annotationRefreshTick, setAnnotationRefreshTick] = useState(0);
 
   useEffect(() => {
+    if (fixture) {
+      setHealth(fixture.health);
+      setFilters(fixture.filters);
+      return;
+    }
     fetchJson("/api/health")
       .then(setHealth)
       .catch(() => setHealth(null));
@@ -250,6 +259,15 @@ export default function App() {
       trendParams.set("granularity", granularity);
       const topParams = new URLSearchParams(params);
       topParams.set("limit", "10");
+      if (fixture) {
+        setSummary(fixture.summary);
+        setByCategory(fixture.byCategory);
+        setTrendPoints(fixture.trendPoints);
+        setTopProducts(fixture.topProducts);
+        setBadReasons(fixture.badReasons);
+        setLoading(false);
+        return;
+      }
       try {
         const [nextSummary, nextByCategory, nextTrend, nextTop, nextBad] =
           await Promise.all([
@@ -290,6 +308,12 @@ export default function App() {
   }, [category, year, productSort]);
 
   useEffect(() => {
+    if (fixture) {
+      setProductsData(fixture.topProducts);
+      setProductsTotal(fixture.topProducts.length);
+      setProductsTotalPages(1);
+      return undefined;
+    }
     let cancelled = false;
     const params = new URLSearchParams();
     if (debouncedProductQuery) params.set("q", debouncedProductQuery);
@@ -739,7 +763,7 @@ export default function App() {
           <span className="hidden shrink-0 text-sm font-bold text-teal-800 md:inline">
             Sentimen Tokopedia
           </span>
-          <div ref={navLinksRef} className="flex flex-1 items-center gap-1 overflow-x-auto">
+          <div ref={navLinksRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {SECTIONS.map((section) => (
               <a
                 key={section.id}
@@ -1047,62 +1071,9 @@ export default function App() {
                   </p>
                 ) : (
                   <>
-                    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-0.5 w-5 rounded bg-[#0f766e]" /> Total review
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-0.5 w-5 rounded bg-[#e11d48]" /> Rating rendah
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#b45309]" /> Puncak volume
-                      </span>
-                    </div>
-                    <div role="img" aria-label={`Grafik tren review per periode. Periode terbanyak ${peak ? peak.period + " dengan " + fmtFull.format(peak.reviewCount) + " review" : "tidak tersedia"}.`}>
-                    <ResponsiveContainer width="100%" height={300}>
-                      <LineChart data={trendPoints} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="period" tick={{ fontSize: 11 }} minTickGap={36} />
-                        <YAxis tickFormatter={fmtAxis} width={62} tick={{ fontSize: 11 }} />
-                        <Tooltip
-                          formatter={(value, name) => [fmtFull.format(value), name]}
-                        />
-                        <Line
-                          type={trendPoints.length <= 2 ? "linear" : "monotone"}
-                          dataKey="reviewCount"
-                          name="Total review"
-                          stroke="#0f766e"
-                          strokeWidth={2.5}
-                          dot={trendPoints.length <= 2 ? { r: 3 } : false}
-                          activeDot={{ r: 4 }}
-                          isAnimationActive={false}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="lowRating"
-                          name="Rating rendah"
-                          stroke="#e11d48"
-                          strokeWidth={1.75}
-                          dot={false}
-                          activeDot={{ r: 3 }}
-                          isAnimationActive={false}
-                        />
-                        {peak && (
-                          <ReferenceDot
-                            x={peak.period}
-                            y={peak.reviewCount}
-                            r={6}
-                            fill="#b45309"
-                            stroke="#ffffff"
-                            strokeWidth={2}
-                          />
-                        )}
-                      </LineChart>
-                    </ResponsiveContainer>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Periode terakhir belum penuh.
-                    </p>
+                    <Suspense fallback={<Skeleton className="h-[300px] w-full" />}>
+                      <TrendChart points={trendPoints} peak={peak} />
+                    </Suspense>
                   </>
                 )}
                 </CardContent>
@@ -1124,50 +1095,9 @@ export default function App() {
                   </p>
                 ) : (
                   <>
-                    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-[#0f766e]" /> Volume aman
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-[#e11d48]" /> Rating rendah tertinggi
-                      </span>
-                    </div>
-                    <div role="img" aria-label={`Grafik batang review per kategori. Kategori terbanyak ${byCategory[0] ? byCategory[0].label + " dengan " + fmtFull.format(byCategory[0].reviewCount) + " review" : "tidak tersedia"}.`}>
-                    <ResponsiveContainer width="100%" height={230}>
-                      <BarChart
-                        data={byCategory.slice(0, 8)}
-                        layout="vertical"
-                        margin={{ top: 4, right: 12, left: 4, bottom: 4 }}
-                      >
-                        <XAxis type="number" tickFormatter={fmtAxis} tick={{ fontSize: 11 }} />
-                        <YAxis
-                          type="category"
-                          dataKey="label"
-                          width={104}
-                          tick={{ fontSize: 12 }}
-                        />
-                        <Tooltip formatter={(value) => [fmtFull.format(value), "Review"]} />
-                        <Bar
-                          dataKey="reviewCount"
-                          name="Review"
-                          barSize={20}
-                          radius={[0, 6, 6, 0]}
-                          isAnimationActive={false}
-                        >
-                          {byCategory.slice(0, 8).map((d) => (
-                            <Cell
-                              key={d.category}
-                              fill={
-                                riskyCategory && d.category === riskyCategory.category
-                                  ? BAR_RISK
-                                  : BAR_DEFAULT
-                              }
-                            />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                    </div>
+                    <Suspense fallback={<Skeleton className="h-[230px] w-full" />}>
+                      <CategoryBarChart data={byCategory} riskyCategory={riskyCategory} />
+                    </Suspense>
                     <ul className="mt-2 space-y-1 text-xs text-slate-500">
                       {byCategory.slice(0, 4).map((d) => (
                         <li key={d.category} className="flex flex-wrap items-center gap-1">
@@ -1270,7 +1200,7 @@ export default function App() {
                           <TableRow key={r.productId}>
                             <TableCell className="px-2 py-2">{(productsPage - 1) * 10 + i + 1}</TableCell>
                             <TableCell className="max-w-[280px] px-2 py-2">
-                              <span className="line-clamp-2" title={r.productName}>{r.productName}</span>
+                              <span className="line-clamp-2 [overflow-wrap:anywhere]" title={r.productName}>{r.productName}</span>
                               {category === "" && (
                                 <span className="block text-xs text-slate-500">{r.label}</span>
                               )}
@@ -1352,8 +1282,8 @@ export default function App() {
                     {badReasons.reasons.slice(0, 6).map((r) => (
                       <li key={r.reason}>
                         <div className="flex items-baseline justify-between gap-2 text-sm">
-                          <span className="font-medium">{r.reason}</span>
-                          <span className="whitespace-nowrap text-slate-500">
+                          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{r.reason}</span>
+                          <span className="shrink-0 whitespace-nowrap text-slate-500">
                             {fmtFull.format(r.count)} ({fmt1(r.share)}%)
                           </span>
                         </div>
@@ -1384,7 +1314,7 @@ export default function App() {
                       Belum ada temuan untuk filter ini.
                     </p>
                   ) : (
-                    <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed">
+                    <ul className="list-disc space-y-2 break-words pl-5 text-sm leading-relaxed">
                       {insights.map((text, i) => (
                         <li key={i}>{text}</li>
                       ))}
@@ -1540,7 +1470,7 @@ export default function App() {
               <DialogTitle className="text-base font-semibold text-slate-900">
                 {annotationForm.mode === "edit" ? "Ubah catatan" : "Catat"}
               </DialogTitle>
-              <DialogDescription className="line-clamp-2 text-sm text-slate-600">
+              <DialogDescription title={annotationForm.targetLabel} className="line-clamp-2 text-sm text-slate-600">
                 {annotationForm.targetLabel}
               </DialogDescription>
             </DialogHeader>
@@ -1645,6 +1575,22 @@ export default function App() {
       )}
       <Toaster />
 
+      {DATA_PARAMS.has("data") && (
+        <nav aria-label="Data demo" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
+          <div className="flex rounded-full bg-slate-200 p-1 text-xs font-medium shadow">
+            {DEMO_SEGMENTS.map((seg) => (
+              <a
+                key={seg.id}
+                href={seg.href}
+                aria-current={seg.active ? "true" : undefined}
+                className={seg.active ? "rounded-full bg-white px-3 py-1.5 text-slate-900 shadow" : "rounded-full px-3 py-1.5 text-slate-600"}
+              >
+                {seg.label}
+              </a>
+            ))}
+          </div>
+        </nav>
+      )}
       {showBackToTop && (
         <Button
           type="button"
