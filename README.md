@@ -218,7 +218,7 @@ Daftar kategori induk beserta jumlah produk dan reviewnya, serta daftar tahun re
 
 ### GET /api/summary
 
-Total review, review berteks, review terklasifikasi sentimen, produk yang direview, rata-rata rating, persentase positif dari review terklasifikasi, review rating rendah, dan rasio balasan penjual. Persentase sentimen selalu memakai review terklasifikasi sebagai denominator, bukan seluruh review.
+Total review, review berteks, review terklasifikasi sentimen, produk yang direview, rata-rata rating, persentase positif dari review terklasifikasi, review rating rendah, dan rasio balasan penjual. Persentase sentimen selalu memakai review terklasifikasi sebagai denominator, bukan seluruh review. Rata-rata rating dihitung dari seluruh review dalam filter termasuk yang tanpa teks. Skor sentimen rata-rata adalah rata-rata selisih hit kata positif dan negatif per review terklasifikasi, bukan skala 0 sampai 5.
 
 ### GET /api/by-category
 
@@ -242,7 +242,7 @@ Ekspor CSV satu halaman produk dengan parameter yang sama persis seperti `/api/p
 
 ### GET /api/bad-reasons
 
-Penyebab rating rendah yang paling sering muncul dari field `badReasons` pada review rating 1 sampai 2, beserta pangsa terhadap seluruh review rating rendah dalam filter yang sama. Backend mengurai alasan gabungan seperti "Kualitas barang bermasalah, Kemasan tidak aman" menjadi dua alasan terpisah saat import.
+Penyebab rating rendah yang paling sering muncul dari field `badReasons` pada review rating 1 sampai 2, beserta pangsa terhadap seluruh review rating rendah dalam filter yang sama. Backend mengurai alasan gabungan seperti "Kualitas barang bermasalah, Kemasan tidak aman" menjadi dua alasan terpisah saat import. Di antarmuka, panjang batang dinormalisasi terhadap penyebab terbanyak dalam filter yang sama, sementara angka dan persentase tetap dihitung dari seluruh review rating 1 sampai 2.
 
 ### CRUD preset filter dan anotasi
 

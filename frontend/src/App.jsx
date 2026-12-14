@@ -1485,25 +1485,7 @@ export default function App() {
           id="sumber-data"
           className="scroll-mt-20 border-t border-slate-200 pb-24 pt-4 text-sm leading-relaxed text-slate-600"
         >
-          <p>
-            Sumber: dataset Kaggle <code>musabiam/tokopedia-product-and-review-dataset</code>{" "}
-            (5.553 produk, 1.346.623 review, scrape 2025, untuk riset dan
-            pendidikan). Semua angka dihitung server lewat aggregation
-            pipeline MongoDB, bukan di browser.
-          </p>
-          <p className="mt-1">
-            Sentimen teks dihitung dengan leksikon Bahasa Indonesia berbasis
-            rule di server saat import. Review tanpa teks tidak diberi label
-            sentimen dan dikeluarkan dari denominator persentase positif.
-          </p>
-          <p className="mt-1 break-words text-xs">
-            Endpoint: <code>GET /api/summary</code>,{" "}
-            <code>GET /api/by-category</code>, <code>GET /api/trend</code>,{" "}
-            <code>GET /api/top-products</code>, <code>GET /api/products</code>,{" "}
-            <code>GET /api/bad-reasons</code>, <code>GET /api/filters</code>,{" "}
-            <code>GET /api/health</code>, serta CRUD preset dan anotasi di{" "}
-            <code>/api/saved-filters</code> dan <code>/api/annotations</code>.
-          </p>
+          <p>Sumber data: Tokopedia Product and Review Dataset (Kaggle, 2025).</p>
         </footer>
       </div>
       {annotationForm && (
