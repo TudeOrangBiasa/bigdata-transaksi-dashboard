@@ -12,7 +12,8 @@ Preset filter dan anotasi adalah data milik pengguna pada koleksi sampingan yang
 ## How to get to it (user POV)
 
 - Use `POST`, `GET`, `PATCH`, and `DELETE` on `/api/saved-filters` and `/api/annotations` with JSON bodies.
-- The frontend surface for these endpoints arrives in a later PR stacked on this backend. Until then this feature is verified through curl against the API directly.
+- In the dashboard, use `Simpan tampilan` in the filter card to save the current filters as a named preset, then apply or delete it from the preset chips.
+- Use the `Catat` button on a product row or a top category entry to create an annotation, `Ubah catatan` to edit it, and the `Catatan Saya` panel to filter, search, page, edit, delete, and export all annotations.
 - Use `GET /api/annotations/export.csv` with the same list parameters to download the current page.
 
 ## Driving it with bb browser-automation and curl
@@ -29,6 +30,8 @@ Preconditions:
 - **Reject target mutation.** Patch an annotation with a different `targetKey` and expect 400. Patch only `status` to `selesai` and expect 200 with the target unchanged.
 - **List and export.** List `GET /api/annotations?targetType=product&targetKeys=<productId>` and confirm exactly the created annotation. Download `GET /api/annotations/export.csv?targetType=product` and confirm header plus rows match the JSON page for the same parameters, including a note containing a comma and a quote surviving CSV parsing.
 - **Delete and re-read.** Delete the preset and both annotations expecting 204 each, then GET each id expecting 404. Re-run `/api/health` and `/api/summary` and confirm both equal the baseline recorded at the start.
+- **Drive the frontend preset flow.** In the browser, set `Kategori` to `elektronik` and `Tahun review` to `2025`, activate `Simpan tampilan`, type a name starting with `Baku`, and activate `Simpan preset`. A chip with that name appears under the filter card. Screenshot it to `artifacts/verify/crud-pengguna/preset-tersimpan.png`. Apply a different filter, then activate the preset chip and confirm the selects return to Elektronik and 2025.
+- **Drive the frontend annotation flow.** Activate `Catat` on the first product row, set status `Perlu dicek`, tick `Pantau benda ini`, type a note starting with `baku browser`, and activate `Simpan catatan`. The row then shows the status and `Ubah catatan`. Screenshot the open form before saving to `artifacts/verify/crud-pengguna/form-anotasi.png`. Open the `Catatan Saya` nav link, confirm the annotation is listed there, and screenshot the panel to `artifacts/verify/crud-pengguna/panel-catatan.png`.
 - **Proof.** Save the create, duplicate, patch, and 422 responses plus the CSV download under `artifacts/verify/crud-pengguna/` with the failing and succeeding status codes recorded in the file names or a sibling summary.
 
 ## Gotchas

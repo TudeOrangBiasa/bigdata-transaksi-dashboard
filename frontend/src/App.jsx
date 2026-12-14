@@ -1409,8 +1409,10 @@ export default function App() {
           <p className="mt-1">
             Endpoint: <code>GET /api/summary</code>,{" "}
             <code>GET /api/by-category</code>, <code>GET /api/trend</code>,{" "}
-            <code>GET /api/top-products</code>, <code>GET /api/bad-reasons</code>,{" "}
-            <code>GET /api/filters</code>, <code>GET /api/health</code>.
+            <code>GET /api/top-products</code>, <code>GET /api/products</code>,{" "}
+            <code>GET /api/bad-reasons</code>, <code>GET /api/filters</code>,{" "}
+            <code>GET /api/health</code>, serta CRUD preset dan anotasi di{" "}
+            <code>/api/saved-filters</code> dan <code>/api/annotations</code>.
           </p>
         </footer>
       </div>

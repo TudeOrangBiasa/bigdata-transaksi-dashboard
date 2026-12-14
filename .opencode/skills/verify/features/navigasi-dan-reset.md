@@ -11,7 +11,7 @@ Bilah navigasi lengket di atas halaman melompat ke lima bagian dashboard, menand
 
 ## How to get to it (user POV)
 
-- Use a link in the sticky `Navigasi bagian` bar at the top: `Ringkasan`, `Tren & Kategori`, `Produk & Penyebab`, `Catatan Owner`, `Sumber Data`.
+- Use a link in the sticky `Navigasi bagian` bar at the top: `Ringkasan`, `Tren & Kategori`, `Produk & Penyebab`, `Catatan Owner`, `Catatan Saya`, `Sumber Data`.
 - Use `Reset filter` in the filter card, in the sticky bar while a filter is active, or in the empty-results banner.
 - Remove one dimension with the `×` button on its chip under the filter selects. Chip buttons have accessible names like `Hapus filter Kategori: Elektronik`.
 - Use `Kembali ke atas` (visible label `↑ Atas`) after scrolling down past the first screen.
