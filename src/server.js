@@ -27,6 +27,7 @@ import {
   SAVED_FILTERS_COLLECTION,
   ANNOTATIONS_COLLECTION,
   OWNER_ID,
+  closeDb,
   ensureUserIndexes,
 } from "./db.js";
 
@@ -232,7 +233,12 @@ function csvCell(value) {
 let userIndexesPromise = null;
 async function getUserDb() {
   const db = await getDb();
-  if (!userIndexesPromise) userIndexesPromise = ensureUserIndexes(db);
+  if (!userIndexesPromise) {
+    userIndexesPromise = ensureUserIndexes(db).catch((err) => {
+      userIndexesPromise = null;
+      throw err;
+    });
+  }
   await userIndexesPromise;
   return db;
 }
@@ -640,9 +646,6 @@ app.get("/api/trend", async (req, res) => {
     const format = granularity === "year" ? "%Y" : "%Y-%m";
     const match = buildReviewMatch(req.query);
     match.reviewDate = match.reviewDate || { $ne: null };
-    if (req.query.year && /^\d{4}$/.test(String(req.query.year))) {
-      // buildReviewMatch sudah memasang rentang tahun; pertahankan.
-    }
     const rows = await aggregate(REVIEWS_COLLECTION, [
       { $match: match },
       {
@@ -687,45 +690,12 @@ app.get("/api/top-products", async (req, res) => {
     const match = buildReviewMatch(req.query);
     const rows = await aggregate(REVIEWS_COLLECTION, [
       { $match: match },
-      {
-        $group: {
-          _id: "$productId",
-          productName: { $first: "$productName" },
-          category: { $first: "$category" },
-          priceIdr: { $first: "$priceIdr" },
-          reviewCount: { $sum: 1 },
-          withText: {
-            $sum: {
-              $cond: [
-                { $in: ["$sentimentLabel", ["positif", "negatif", "campuran"]] },
-                1,
-                0,
-              ],
-            },
-          },
-          positive: {
-            $sum: { $cond: [{ $eq: ["$sentimentLabel", "positif"] }, 1, 0] },
-          },
-          lowRating: { $sum: { $cond: [{ $lte: ["$rating", 2] }, 1, 0] } },
-          ratingSum: { $sum: "$rating" },
-        },
-      },
+      productGroupStage(),
+      productComputedStage(),
       { $sort: { reviewCount: -1, _id: 1 } },
       { $limit: limit },
     ]);
-    res.json(
-      rows.map((r) => ({
-        productId: r._id,
-        productName: r.productName,
-        category: r.category,
-        label: categoryLabel(r.category),
-        priceIdr: r.priceIdr,
-        reviewCount: r.reviewCount,
-        avgRating: r.reviewCount > 0 ? round2(r.ratingSum / r.reviewCount) : 0,
-        positiveShare: r.withText > 0 ? round2((r.positive / r.withText) * 100) : 0,
-        lowRatingShare: r.reviewCount > 0 ? round2((r.lowRating / r.reviewCount) * 100) : 0,
-      })),
-    );
+    res.json(rows.map(mapProductRow));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -921,8 +891,12 @@ app.patch("/api/saved-filters/:id", async (req, res) => {
     if (value.filtersPatch) {
       set.filters = { ...existing.filters, ...value.filtersPatch };
     }
-    await db.collection(SAVED_FILTERS_COLLECTION).updateOne({ _id: oid, ownerId: OWNER_ID }, { $set: set });
-    const updated = await db.collection(SAVED_FILTERS_COLLECTION).findOne({ _id: oid, ownerId: OWNER_ID });
+    const updated = await db.collection(SAVED_FILTERS_COLLECTION).findOneAndUpdate(
+      { _id: oid, ownerId: OWNER_ID },
+      { $set: set },
+      { returnDocument: "after" },
+    );
+    if (!updated) return res.status(404).json({ error: "Preset tidak ditemukan", fields: {} });
     return res.json(updated);
   } catch (err) {
     if (isDuplicateKey(err)) return sendDuplicate(res, "Nama preset sudah dipakai pemilik ini");
@@ -1057,8 +1031,14 @@ app.post("/api/annotations", async (req, res) => {
       if (!found) {
         return res.status(422).json({ error: "Target tidak ditemukan di dataset terverifikasi", fields: { targetKey: "tidak ditemukan" } });
       }
-    } else if (!(value.targetKey in CATEGORY_LABELS)) {
-      return res.status(422).json({ error: "Target tidak ditemukan di dataset terverifikasi", fields: { targetKey: "tidak ditemukan" } });
+    } else {
+      const foundCategory = await db.collection(PRODUCTS_COLLECTION).findOne(
+        { category: value.targetKey },
+        { projection: { _id: 1 } },
+      );
+      if (!foundCategory) {
+        return res.status(422).json({ error: "Target tidak ditemukan di dataset terverifikasi", fields: { targetKey: "tidak ditemukan" } });
+      }
     }
     const now = new Date();
     const doc = { ownerId: OWNER_ID, ...value, createdAt: now, updatedAt: now };
@@ -1091,12 +1071,12 @@ app.patch("/api/annotations/:id", async (req, res) => {
     const { fields, value } = parseAnnotationBody(req.body || {}, { partial: true });
     if (Object.keys(fields).length > 0) return sendValidation(res, fields);
     const db = await getUserDb();
-    const result = await db.collection(ANNOTATIONS_COLLECTION).updateOne(
+    const updated = await db.collection(ANNOTATIONS_COLLECTION).findOneAndUpdate(
       { _id: oid, ownerId: OWNER_ID },
       { $set: { ...value, updatedAt: new Date() } },
+      { returnDocument: "after" },
     );
-    if (result.matchedCount === 0) return res.status(404).json({ error: "Anotasi tidak ditemukan", fields: {} });
-    const updated = await db.collection(ANNOTATIONS_COLLECTION).findOne({ _id: oid, ownerId: OWNER_ID });
+    if (!updated) return res.status(404).json({ error: "Anotasi tidak ditemukan", fields: {} });
     return res.json(updated);
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -1147,6 +1127,18 @@ app.get("/api/bad-reasons", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Dashboard berjalan di http://localhost:${PORT}`);
 });
+
+async function shutdown() {
+  server.close(async () => {
+    try {
+      await closeDb();
+    } finally {
+      process.exit(0);
+    }
+  });
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

@@ -13,8 +13,16 @@ import {
 } from "recharts";
 import { fmtAxis, fmtFull } from "@/lib/format";
 
-const BAR_DEFAULT = "#0f766e";
-const BAR_RISK = "#be123c";
+const BRAND_COLOR =
+  typeof window !== "undefined"
+    ? getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "#0f766e"
+    : "#0f766e";
+const DANGER_COLOR =
+  typeof window !== "undefined"
+    ? getComputedStyle(document.documentElement).getPropertyValue("--destructive").trim() || "#be123c"
+    : "#be123c";
+const BAR_DEFAULT = BRAND_COLOR;
+const BAR_RISK = DANGER_COLOR;
 
 export function TrendChart({ points, peak }) {
   return (
@@ -41,7 +49,7 @@ export function TrendChart({ points, peak }) {
               type={points.length <= 2 ? "linear" : "monotone"}
               dataKey="reviewCount"
               name="Total review"
-              stroke="#0f766e"
+              stroke={BRAND_COLOR}
               strokeWidth={2.5}
               dot={points.length <= 2 ? { r: 3 } : false}
               activeDot={{ r: 4 }}

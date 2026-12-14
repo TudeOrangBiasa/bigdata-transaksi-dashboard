@@ -30,7 +30,7 @@ Hasil akhirnya adalah dashboard satu halaman untuk membaca kesehatan produk dan 
 | Penyimpanan dan agregasi | MongoDB | Menyimpan koleksi `products` dan `reviews`, menghitung semua metrik dashboard lewat aggregation pipeline |
 | Import data | Node.js + `stream-json` | Membaca berkas JSON 663 MB secara streaming per objek produk, meledakkan review, deduplikasi, dan pengayaan sentimen |
 | Sentimen teks | Leksikon rule-based (`src/sentiment.js`) | Memberi skor dan label positif, negatif, atau campuran dari kata positif dan negatif review Bahasa Indonesia, dengan penanganan negasi |
-| API server | Node.js + Express | Menyediakan tujuh endpoint agregasi dan menyajikan build frontend dalam satu proses |
+| API server | Node.js + Express | Menyediakan endpoint agregasi, daftar produk berpaginasi, CRUD preset dan anotasi, dan menyajikan build frontend dalam satu proses |
 | Frontend | React + Vite | Menampilkan filter dinamis, kartu ringkasan, dan tabel produk teratas |
 | Komponen UI | shadcn/ui SDK di atas Radix (Select, Dialog, Checkbox, Label, Slot, Separator) dengan ikon Lucide | Seluruh elemen interaktif dan penampil terstruktur dashboard: Button, Input, Textarea, Card, Table, Badge, Alert, Skeleton, dan Spinner, dengan perilaku keyboard, fokus, dan portal yang aksesibel |
 | Grafik | Recharts | Menggambar grafik garis tren review dan grafik batang review per kategori |
@@ -352,6 +352,9 @@ bigdata-transaksi-dashboard/
       App.jsx           (fetch API, Recharts, tabel, panel penyebab, panel Tindak Lanjut Saya)
       components/ui/    (Button, Select, Dialog, AlertDialog, Card, Table, dan komponen shadcn lain)
       lib/utils.js      (helper cn untuk menggabung kelas)
+      lib/format.js     (format angka id-ID bersama)
+      lib/worst-case-data.js (fixture dev ?data=worst|empty|one)
+      components/charts.jsx (grafik tren dan kategori, lazy)
   dist/                 (hasil npm run build, disajikan server production)
   data/                 (berkas dataset 663 MB, tidak ikut repo)
   scripts/

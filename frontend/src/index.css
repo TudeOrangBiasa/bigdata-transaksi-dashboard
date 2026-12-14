@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  --canvas: #f4f6f5;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.208 0.042 265.755);
@@ -60,7 +61,7 @@ html {
 }
 
 body {
-  background-color: #f4f6f5;
+  background-color: var(--canvas);
 }
 
 @layer base {

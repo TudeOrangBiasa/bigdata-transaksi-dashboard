@@ -12,9 +12,9 @@ const POSITIVE = new Set([
   "murah", "hemat", "ramah", "responsif", "teliti", "berhasil", "bermanfaat",
   "membantu", "suka", "senang", "bahagia", "percayakan", "terpercaya",
   "rekomen", "wangi", "enak", "sedap", "fresh", "segar", "lengkap",
-  "tepat", "sesuai", "asli", "premium", "oke", "ok", "good", "great",
-  "love", "recommended", "best", "worth", "worthit",
-  "ori", "gercep", "mantul", "mantap", "berfungsi",
+  "tepat", "asli", "premium", "oke", "ok", "good", "great",
+  "love", "best", "worth", "worthit",
+  "ori", "gercep", "mantul", "berfungsi",
 ]);
 
 const NEGATIVE = new Set([
@@ -25,8 +25,8 @@ const NEGATIVE = new Set([
   "kasar", "kotor", "bau", "apes", "parah", "payah", "bobrok",
   "lecek", "sobek", "pecah", "retak", "bocor", "basi", "busuk",
   "rugi", "mahal", "pelit", "cuek", "judes", "sombong", "tidakramah",
-  "ketipu", "tertipu", "zonk", "kecewa", "sedih", "marah", "kesal",
-  "lelet", "mengecewakan",
+  "ketipu", "tertipu", "zonk", "sedih", "marah", "kesal",
+  "lelet",
 ]);
 
 const NEGATORS = new Set([

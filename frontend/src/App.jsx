@@ -213,6 +213,11 @@ export default function App() {
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [actionMessage, setActionMessage] = useState("");
   const [annotationRefreshTick, setAnnotationRefreshTick] = useState(0);
+  const [debouncedAnnotationQuery, setDebouncedAnnotationQuery] = useState("");
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [productsError, setProductsError] = useState("");
+  const [isSavingPreset, setIsSavingPreset] = useState(false);
+  const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
 
   useEffect(() => {
     if (fixture) {
@@ -248,28 +253,22 @@ export default function App() {
       const params = new URLSearchParams();
       if (category) params.set("category", category);
       if (year) params.set("year", year);
-      const trendParams = new URLSearchParams(params);
-      trendParams.set("granularity", granularity);
       if (fixture) {
         setSummary(fixture.summary);
         setByCategory(fixture.byCategory);
-        setTrendPoints(fixture.trendPoints);
         setBadReasons(fixture.badReasons);
         setLoading(false);
         return;
       }
       try {
-        const [nextSummary, nextByCategory, nextTrend, nextBad] =
-          await Promise.all([
-            fetchJson("/api/summary?" + params.toString()),
-            fetchJson("/api/by-category?" + params.toString()),
-            fetchJson("/api/trend?" + trendParams.toString()),
-            fetchJson("/api/bad-reasons?" + params.toString()),
-          ]);
+        const [nextSummary, nextByCategory, nextBad] = await Promise.all([
+          fetchJson("/api/summary?" + params.toString()),
+          fetchJson("/api/by-category?" + params.toString()),
+          fetchJson("/api/bad-reasons?" + params.toString()),
+        ]);
         if (cancelled) return;
         setSummary(nextSummary);
         setByCategory(nextByCategory);
-        setTrendPoints(nextTrend.points);
         setBadReasons(nextBad);
       } catch (err) {
         if (!cancelled) setError(err.message);
@@ -278,6 +277,28 @@ export default function App() {
       }
     }
     load();
+    return () => {
+      cancelled = true;
+    };
+  }, [category, year, reloadTick]);
+
+  useEffect(() => {
+    if (fixture) {
+      setTrendPoints(fixture.trendPoints);
+      return undefined;
+    }
+    let cancelled = false;
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    if (year) params.set("year", year);
+    params.set("granularity", granularity);
+    fetchJson("/api/trend?" + params.toString())
+      .then((r) => {
+        if (!cancelled) setTrendPoints(r.points || []);
+      })
+      .catch(() => {
+        if (!cancelled) setTrendPoints([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -292,17 +313,17 @@ export default function App() {
   }, [productQuery]);
 
   useEffect(() => {
-    setProductsPage(1);
-  }, [category, year, productSort]);
-
-  useEffect(() => {
     if (fixture) {
       setProductsData(fixture.topProducts);
       setProductsTotal(fixture.topProducts.length);
       setProductsTotalPages(1);
+      setProductsLoading(false);
+      setProductsError("");
       return undefined;
     }
     let cancelled = false;
+    setProductsLoading(true);
+    setProductsError("");
     const params = new URLSearchParams();
     if (debouncedProductQuery) params.set("q", debouncedProductQuery);
     if (category) params.set("category", category);
@@ -316,18 +337,21 @@ export default function App() {
         setProductsData(r.data || []);
         setProductsTotal(r.total || 0);
         setProductsTotalPages(r.totalPages || 0);
+        setProductsLoading(false);
       })
       .catch(() => {
         if (!cancelled) {
           setProductsData([]);
           setProductsTotal(0);
           setProductsTotalPages(0);
+          setProductsLoading(false);
+          setProductsError("Gagal memuat daftar produk.");
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [category, year, debouncedProductQuery, productSort, productsPage]);
+  }, [category, year, debouncedProductQuery, productSort, productsPage, reloadTick]);
 
   useEffect(() => {
     if (productsData.length === 0) return;
@@ -339,6 +363,10 @@ export default function App() {
   }, [productsData]);
 
   async function reloadPresets() {
+    if (fixture) {
+      setSavedPresets([]);
+      return;
+    }
     try {
       const r = await fetchJson("/api/saved-filters?pageSize=50");
       setSavedPresets(r.data || []);
@@ -352,6 +380,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (fixture) {
+      setAnnotationsByProduct({});
+      return undefined;
+    }
     const ids = productsData.map((r) => r.productId);
     if (ids.length === 0) {
       setAnnotationsByProduct({});
@@ -376,6 +408,10 @@ export default function App() {
   }, [productsData, annotationRefreshTick]);
 
   useEffect(() => {
+    if (fixture) {
+      setAnnotationsByCategory({});
+      return undefined;
+    }
     const slugs = byCategory.slice(0, 4).map((c) => c.category);
     if (slugs.length === 0) {
       setAnnotationsByCategory({});
@@ -400,49 +436,73 @@ export default function App() {
   }, [byCategory, annotationRefreshTick]);
 
   useEffect(() => {
-    let cancelled = false;
     const t = setTimeout(() => {
-      const params = new URLSearchParams();
-      if (annotationStatus) params.set("status", annotationStatus);
-      if (annotationWatchedOnly) params.set("isWatched", "true");
-      if (annotationQuery.trim()) params.set("q", annotationQuery.trim());
-      params.set("page", String(annotationPage));
-      params.set("pageSize", "10");
-      fetchJson("/api/annotations?" + params.toString())
-        .then((r) => {
-          if (cancelled) return;
-          setAnnotationPanel(r.data || []);
-          setAnnotationTotal(r.total || 0);
-          setAnnotationPanelLoaded(true);
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setAnnotationPanel([]);
-            setAnnotationTotal(0);
-            setAnnotationPanelLoaded(true);
-          }
-        });
-      const countStatuses = ["perlu_dicek", "dipantau", "selesai"];
-      Promise.all(
-        countStatuses.map((status) =>
-          fetchJson(
-            "/api/annotations?status=" + status + "&page=1&pageSize=1",
-          ).catch(() => null),
-        ),
-      ).then((results) => {
-        if (cancelled) return;
-        const next = {};
-        countStatuses.forEach((status, i) => {
-          next[status] = results[i]?.total || 0;
-        });
-        setAnnotationCounts(next);
-      });
+      setDebouncedAnnotationQuery(annotationQuery.trim());
     }, 300);
+    return () => clearTimeout(t);
+  }, [annotationQuery]);
+
+  useEffect(() => {
+    if (fixture) {
+      setAnnotationPanel([]);
+      setAnnotationTotal(0);
+      setAnnotationPanelLoaded(true);
+      return undefined;
+    }
+    let cancelled = false;
+    const params = new URLSearchParams();
+    if (annotationStatus) params.set("status", annotationStatus);
+    if (annotationWatchedOnly) params.set("isWatched", "true");
+    if (debouncedAnnotationQuery) params.set("q", debouncedAnnotationQuery);
+    params.set("page", String(annotationPage));
+    params.set("pageSize", "10");
+    fetchJson("/api/annotations?" + params.toString())
+      .then((r) => {
+        if (cancelled) return;
+        setAnnotationPanel(r.data || []);
+        setAnnotationTotal(r.total || 0);
+        setAnnotationPanelLoaded(true);
+        if ((r.data || []).length === 0 && r.total > 0 && annotationPage > 1) {
+          setAnnotationPage(Math.max(1, Math.ceil(r.total / 10)));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAnnotationPanel([]);
+          setAnnotationTotal(0);
+          setAnnotationPanelLoaded(true);
+        }
+      });
     return () => {
       cancelled = true;
-      clearTimeout(t);
     };
-  }, [annotationStatus, annotationWatchedOnly, annotationQuery, annotationPage, annotationRefreshTick]);
+  }, [annotationStatus, annotationWatchedOnly, debouncedAnnotationQuery, annotationPage, annotationRefreshTick]);
+
+  useEffect(() => {
+    if (fixture) {
+      setAnnotationCounts({ perlu_dicek: 0, dipantau: 0, selesai: 0 });
+      return undefined;
+    }
+    let cancelled = false;
+    const countStatuses = ["perlu_dicek", "dipantau", "selesai"];
+    Promise.all(
+      countStatuses.map((status) =>
+        fetchJson(
+          "/api/annotations?status=" + status + "&page=1&pageSize=1",
+        ).catch(() => null),
+      ),
+    ).then((results) => {
+      if (cancelled) return;
+      const next = {};
+      countStatuses.forEach((status, i) => {
+        next[status] = results[i]?.total || 0;
+      });
+      setAnnotationCounts(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [annotationRefreshTick]);
 
   useEffect(() => {
     if (!actionMessage) return;
@@ -454,12 +514,19 @@ export default function App() {
     setCategory(preset.filters?.category || "");
     setYear(preset.filters?.year || "");
     setGranularity(preset.filters?.granularity === "year" ? "year" : "month");
-    if (preset.filters?.sort) setProductSort(preset.filters.sort);
+    setProductSort(preset.filters?.sort || "reviewCount_desc");
+    setProductsPage(1);
     setActionMessage("Tampilan " + preset.name + " diterapkan.");
   }
 
   async function savePreset() {
     setPresetError("");
+    if (fixture) {
+      setPresetError("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+      return;
+    }
+    if (isSavingPreset) return;
+    setIsSavingPreset(true);
     try {
       await fetchJson("/api/saved-filters", {
         method: "POST",
@@ -482,10 +549,16 @@ export default function App() {
           ? "Nama tampilan sudah dipakai. Pilih nama lain."
           : "Tampilan gagal disimpan. Periksa nama dan coba lagi.",
       );
+    } finally {
+      setIsSavingPreset(false);
     }
   }
 
   function askDeletePreset(preset) {
+    if (fixture) {
+      setActionMessage("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+      return;
+    }
     confirmTriggerRef.current = document.activeElement;
     confirmFallbackRef.current = "presetToggle";
     confirmActionRef.current = false;
@@ -529,6 +602,12 @@ export default function App() {
 
   async function submitAnnotation() {
     if (!annotationForm) return;
+    if (fixture) {
+      setAnnotationForm((f) => (f ? { ...f, error: "Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis." } : f));
+      return;
+    }
+    if (isSavingAnnotation) return;
+    setIsSavingAnnotation(true);
     const payload = {
       status: annotationForm.status,
       isWatched: annotationForm.isWatched,
@@ -559,29 +638,32 @@ export default function App() {
           );
           const existing = (r.data || [])[0];
           if (existing) {
-            setAnnotationForm({
-              ...annotationForm,
+            setAnnotationForm((f) => (f ? {
+              ...f,
               mode: "edit",
               id: existing._id,
-              status: existing.status,
-              isWatched: existing.isWatched || false,
-              note: existing.note || "",
               error: "Catatan sudah ada, dialihkan ke mode ubah.",
-            });
+            } : f));
             return;
           }
         } catch { /* jatuh ke pesan umum di bawah */ }
       }
-      setAnnotationForm({
-        ...annotationForm,
+      setAnnotationForm((f) => (f ? {
+        ...f,
         error: String(err.message).includes("422")
           ? "Produk atau kategori tidak ditemukan."
           : "Catatan gagal disimpan. Coba lagi.",
-      });
+      } : f));
+    } finally {
+      setIsSavingAnnotation(false);
     }
   }
 
   function askDeleteAnnotation(ann) {
+    if (fixture) {
+      setActionMessage("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+      return;
+    }
     confirmTriggerRef.current = document.activeElement;
     confirmFallbackRef.current = "panel";
     confirmActionRef.current = false;
@@ -603,7 +685,7 @@ export default function App() {
     try {
       await dialog.onConfirm();
     } catch {
-      setActionMessage("Tindakan gagal. Coba lagi.");
+      toast.error("Tindakan gagal. Coba lagi.");
     }
   }
 
@@ -611,7 +693,10 @@ export default function App() {
   // dan refresh tidak kehilangan pilihan. replaceState dipakai supaya riwayat
   // tombol Back browser tidak menumpuk setiap kali filter diganti.
   useEffect(() => {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(window.location.search);
+    params.delete("category");
+    params.delete("year");
+    params.delete("granularity");
     if (category) params.set("category", category);
     if (year) params.set("year", year);
     if (granularity === "year") params.set("granularity", "year");
@@ -664,6 +749,9 @@ export default function App() {
 
   useEffect(() => {
     function onScroll() {
+      if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8) {
+        setActiveSectionId(SECTIONS[SECTIONS.length - 1].id);
+      }
       setShowBackToTop(window.scrollY > 360);
     }
     onScroll();
@@ -746,6 +834,9 @@ export default function App() {
     setCategory("");
     setYear("");
     setGranularity("month");
+    setProductQuery("");
+    setProductSort("reviewCount_desc");
+    setProductsPage(1);
     // Tombol Reset hilang dari DOM begitu filter kosong, jadi fokus
     // dipindah ke combobox pertama agar tidak jatuh ke body.
     document.getElementById("filter-category")?.focus();
@@ -765,7 +856,7 @@ export default function App() {
     .join(" · ");
 
   const productsExportParams = new URLSearchParams();
-  if (productQuery.trim()) productsExportParams.set("q", productQuery.trim());
+  if (debouncedProductQuery) productsExportParams.set("q", debouncedProductQuery);
   if (category) productsExportParams.set("category", category);
   if (year) productsExportParams.set("year", year);
   productsExportParams.set("sort", productSort);
@@ -774,7 +865,7 @@ export default function App() {
   const annotationExportParams = new URLSearchParams();
   if (annotationStatus) annotationExportParams.set("status", annotationStatus);
   if (annotationWatchedOnly) annotationExportParams.set("isWatched", "true");
-  if (annotationQuery.trim()) annotationExportParams.set("q", annotationQuery.trim());
+  if (debouncedAnnotationQuery) annotationExportParams.set("q", debouncedAnnotationQuery);
   annotationExportParams.set("page", String(annotationPage));
   annotationExportParams.set("pageSize", "10");
 
@@ -881,7 +972,7 @@ export default function App() {
             <Label htmlFor="filter-category">Kategori</Label>
             <Select
               value={category || "__all"}
-              onValueChange={(v) => setCategory(v === "__all" ? "" : v)}
+              onValueChange={(v) => { setCategory(v === "__all" ? "" : v); setProductsPage(1); }}
             >
               <SelectTrigger id="filter-category" aria-label="Kategori" className={selectClass}>
                 <SelectValue placeholder="Semua kategori" />
@@ -900,7 +991,7 @@ export default function App() {
             <Label htmlFor="filter-year">Tahun review</Label>
             <Select
               value={year || "__all"}
-              onValueChange={(v) => setYear(v === "__all" ? "" : v)}
+              onValueChange={(v) => { setYear(v === "__all" ? "" : v); setProductsPage(1); }}
             >
               <SelectTrigger id="filter-year" aria-label="Tahun review" className={selectClass}>
                 <SelectValue placeholder="Semua tahun" />
@@ -974,7 +1065,7 @@ export default function App() {
               </div>
               <Button
                 type="button"
-                disabled={!presetName.trim()}
+                disabled={isSavingPreset || !presetName.trim()}
                 onClick={savePreset}
                 className="min-h-[44px] px-4"
               >
@@ -1274,6 +1365,7 @@ export default function App() {
                     <Input
                       id="product-search"
                       type="search"
+                      maxLength={80}
                       value={productQuery}
                       onChange={(e) => setProductQuery(e.target.value)}
                       placeholder="Misal rak atau setrika"
@@ -1308,6 +1400,19 @@ export default function App() {
                 <p className="mb-2 text-xs text-muted-foreground sm:hidden">
                   Geser tabel ke samping
                 </p>
+                {productsError && (
+                  <Alert variant="destructive" className="mb-3">
+                    <AlertDescription className="flex flex-wrap items-center gap-2">
+                      <span className="flex-1">{productsError}</span>
+                      <Button type="button" variant="outline" size="sm" className="min-h-[44px]" onClick={() => setReloadTick((t) => t + 1)}>
+                        Coba muat ulang
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {productsLoading && productsData.length === 0 && (
+                  <Skeleton className="mb-3 h-40 w-full" aria-hidden="true" />
+                )}
                 <Table
                   tabIndex={0}
                   aria-label="Tabel produk, geser ke samping di layar kecil"
@@ -1469,6 +1574,7 @@ export default function App() {
             >
               <AnnotationPanel
                 guideOnly={annotationGuideOnly}
+                panelLoaded={annotationPanelLoaded}
                 statusChips={annotationStatusChips}
                 annotationStatus={annotationStatus}
                 onToggleStatus={(value) => {
@@ -1526,6 +1632,7 @@ export default function App() {
             form={annotationForm}
             setForm={setAnnotationForm}
             onSubmit={submitAnnotation}
+            saving={isSavingAnnotation}
             onClose={() => setAnnotationForm(null)}
             triggerRef={annotationTriggerRef}
           />
@@ -1554,7 +1661,7 @@ export default function App() {
       <Toaster />
 
       {DATA_PARAMS.has("data") && (
-        <nav aria-label="Data demo" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
+        <nav aria-label="Data demo" className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2">
           <div className="flex rounded-full bg-muted p-1 text-xs font-medium shadow">
             {DEMO_SEGMENTS.map((seg) => (
               <a

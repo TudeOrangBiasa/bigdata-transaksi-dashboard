@@ -19,7 +19,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-export function AnnotationDialog({ form, setForm, onSubmit, onClose, triggerRef }) {
+export function AnnotationDialog({ form, setForm, onSubmit, onClose, triggerRef, saving }) {
   return (
     <Dialog
       open={Boolean(form)}
@@ -99,6 +99,7 @@ export function AnnotationDialog({ form, setForm, onSubmit, onClose, triggerRef 
           </Button>
           <Button
             type="button"
+            disabled={saving}
             onClick={onSubmit}
             className="min-h-[44px] px-4"
           >

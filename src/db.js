@@ -47,7 +47,12 @@ let client = null;
 export async function getDb() {
   if (!client) {
     client = new MongoClient(uri);
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (err) {
+      client = null;
+      throw err;
+    }
   }
   return client.db(DATABASE_NAME);
 }

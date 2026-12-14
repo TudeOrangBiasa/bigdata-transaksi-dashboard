@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { fmtFull } from "@/lib/format";
 
 export function AnnotationPanel({
@@ -34,6 +35,7 @@ export function AnnotationPanel({
   onPrefetchForm,
   onPrefetchConfirm,
   pageInfoRef,
+  panelLoaded,
 }) {
   return (
     <Card className="rounded-2xl shadow-sm">
@@ -43,7 +45,9 @@ export function AnnotationPanel({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {guideOnly ? (
+        {!panelLoaded ? (
+          <Skeleton className="h-[280px] w-full" aria-hidden="true" />
+        ) : guideOnly ? (
           <p className="py-4 text-sm leading-relaxed text-muted-foreground">
             Belum ada yang ditandai.{" "}
             <a
@@ -84,9 +88,9 @@ export function AnnotationPanel({
                 <Input
                   id="annotation-search"
                   type="search"
+                  maxLength={200}
                   value={annotationQuery}
                   onChange={(e) => onQueryChange(e.target.value)}
-                  placeholder="Kata kunci catatan"
                   className="min-h-[44px] w-full px-2.5 font-normal"
                 />
               </div>
@@ -155,7 +159,7 @@ export function AnnotationPanel({
                 tabIndex={-1}
                 className="rounded-sm text-sm tabular-nums text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                Halaman {page} · {fmtFull.format(total)} catatan
+                Halaman {page} dari {Math.max(1, Math.ceil(total / 10))} · {fmtFull.format(total)} catatan
               </span>
               <Button
                 type="button"
