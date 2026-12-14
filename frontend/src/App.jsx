@@ -46,9 +46,8 @@ const SECTIONS = [
   { id: "ringkasan", label: "Ringkasan" },
   { id: "tren-kategori", label: "Tren & Kategori" },
   { id: "produk-penyebab", label: "Produk & Penyebab" },
-  { id: "catatan-owner", label: "Catatan Owner" },
+  { id: "catatan-owner", label: "Temuan" },
   { id: "catatan-pengguna", label: "Catatan Saya" },
-  { id: "sumber-data", label: "Sumber Data" },
 ];
 
 function readInitialFilters() {
@@ -372,12 +371,18 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    if (!actionMessage) return undefined;
+    const t = setTimeout(() => setActionMessage(""), 6000);
+    return () => clearTimeout(t);
+  }, [actionMessage]);
+
   function applyPreset(preset) {
     setCategory(preset.filters?.category || "");
     setYear(preset.filters?.year || "");
     setGranularity(preset.filters?.granularity === "year" ? "year" : "month");
     if (preset.filters?.sort) setProductSort(preset.filters.sort);
-    setActionMessage("Preset " + preset.name + " diterapkan.");
+    setActionMessage("Tampilan " + preset.name + " diterapkan.");
   }
 
   async function savePreset() {
@@ -393,25 +398,25 @@ export default function App() {
       });
       setPresetName("");
       setShowPresetForm(false);
-      setActionMessage("Preset tampilan tersimpan.");
+      setActionMessage("Tampilan tersimpan.");
       reloadPresets();
     } catch (err) {
       setPresetError(
         String(err.message).includes("409")
-          ? "Nama preset sudah dipakai. Pilih nama lain."
-          : "Preset gagal disimpan. Periksa nama dan coba lagi.",
+          ? "Nama tampilan sudah dipakai. Pilih nama lain."
+          : "Tampilan gagal disimpan. Periksa nama dan coba lagi.",
       );
     }
   }
 
   function askDeletePreset(preset) {
     setConfirmDialog({
-      title: "Hapus preset",
-      message: 'Hapus preset "' + preset.name + '"? Tindakan ini tidak bisa dibatalkan.',
-      confirmLabel: "Hapus preset",
+      title: "Hapus tampilan",
+      message: 'Hapus tampilan "' + preset.name + '"? Tindakan ini tidak bisa dibatalkan.',
+      confirmLabel: "Hapus tampilan",
       onConfirm: async () => {
         await fetchJson("/api/saved-filters/" + preset._id, { method: "DELETE" });
-        setActionMessage("Preset " + preset.name + " dihapus.");
+        setActionMessage("Tampilan " + preset.name + " dihapus.");
         reloadPresets();
       },
     });
@@ -504,7 +509,7 @@ export default function App() {
       confirmLabel: "Hapus anotasi",
       onConfirm: async () => {
         await fetchJson("/api/annotations/" + ann._id, { method: "DELETE" });
-        setActionMessage("Anotasi dihapus.");
+        setActionMessage("Catatan dihapus.");
         setAnnotationRefreshTick((t) => t + 1);
       },
     });
@@ -622,21 +627,15 @@ export default function App() {
     );
 
   const healthText = health
-    ? "Dataset Tokopedia berisi " + fmtFull.format(health.products) +
-      " produk dan " + fmtFull.format(health.reviews) +
-      " review di MongoDB."
-    : "Info dataset belum dapat dibaca dari server.";
+    ? "Katalog: " + fmtFull.format(health.products) +
+      " produk · " + fmtFull.format(health.reviews) + " review"
+    : "Info katalog tidak tersedia";
 
   const hasActiveFilter = Boolean(category || year || granularity === "year");
   function resetFilters() {
     setCategory("");
     setYear("");
     setGranularity("month");
-  }
-  function clearFilter(kind) {
-    if (kind === "category") setCategory("");
-    if (kind === "year") setYear("");
-    if (kind === "granularity") setGranularity("month");
   }
   const activeCategory = filters.categories.find((c) => c.slug === category);
   const activeChips = [
@@ -678,7 +677,7 @@ export default function App() {
     "mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm sm:w-52";
 
   const navLinkClass = (id) =>
-    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-sm font-medium " +
+    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-2.5 text-xs font-medium sm:px-3 sm:text-sm " +
     (activeSectionId === id
       ? "bg-teal-700 text-white"
       : "text-slate-700 hover:bg-slate-100");
@@ -737,13 +736,12 @@ export default function App() {
               Dashboard Sentimen Review Tokopedia
             </h1>
             <p className="mt-1.5 max-w-xl text-sm text-slate-600">
-              Membantu owner membaca kepuasan pembeli dari 1,3 juta review
-              produk dan menemukan masalah yang perlu diperbaiki lebih dulu.
+              Ringkasan kepuasan pembeli dan prioritas perbaikan produk.
             </p>
           </div>
-          <div className="max-w-sm rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm leading-relaxed text-teal-900">
-            {healthText}
-          </div>
+          {!error && (
+            <p className="max-w-sm text-xs leading-relaxed text-slate-500">{healthText}</p>
+          )}
         </header>
 
         <section ref={filterCardRef} className={cardClass + " mt-4 flex flex-wrap items-end gap-5"}>
@@ -788,9 +786,6 @@ export default function App() {
               <option value="year">Per tahun</option>
             </select>
           </label>
-          <span className="pb-2 text-sm text-slate-500">
-            Berlaku untuk semua kartu dan grafik.
-          </span>
           <button
             type="button"
             onClick={resetFilters}
@@ -809,7 +804,7 @@ export default function App() {
           {showPresetForm && (
             <div className="flex basis-full flex-wrap items-end gap-2">
               <label className="flex flex-col text-sm font-semibold text-slate-700">
-                Nama preset
+                Nama tampilan
                 <input
                   type="text"
                   value={presetName}
@@ -825,7 +820,7 @@ export default function App() {
                 onClick={savePreset}
                 className="inline-flex min-h-[44px] items-center rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                Simpan preset
+                Simpan
               </button>
               <button
                 type="button"
@@ -845,33 +840,7 @@ export default function App() {
               {savedPresets.map((p) => (
                 <span key={p._id} className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-slate-300 bg-white py-1 pl-3 pr-1 text-sm">
                   <button type="button" onClick={() => applyPreset(p)} className="inline-flex min-h-[44px] items-center px-1 font-medium text-slate-800">{p.name}</button>
-                  <button type="button" onClick={() => askDeletePreset(p)} aria-label={"Hapus preset " + p.name} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-base font-bold text-slate-600 hover:bg-slate-100">×</button>
-                </span>
-              ))}
-            </div>
-          )}
-          {activeChips.length > 0 && (
-            <div
-              className="flex basis-full flex-wrap items-center gap-2"
-              aria-label="Filter aktif"
-            >
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Aktif
-              </span>
-              {activeChips.map((chip) => (
-                <span
-                  key={chip.kind}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-teal-200 bg-teal-50 py-1 pl-3 pr-1 text-sm text-teal-900"
-                >
-                  {chip.label}
-                  <button
-                    type="button"
-                    onClick={() => clearFilter(chip.kind)}
-                    aria-label={"Hapus filter " + chip.label}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-base font-bold text-teal-800 hover:bg-teal-100"
-                  >
-                    ×
-                  </button>
+                  <button type="button" onClick={() => askDeletePreset(p)} aria-label={"Hapus tampilan " + p.name} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-base font-bold text-slate-600 hover:bg-slate-100">×</button>
                 </span>
               ))}
             </div>
@@ -879,11 +848,14 @@ export default function App() {
         </section>
 
         {actionMessage && (
-          <p role="status" className="mt-3 text-sm text-teal-800">{actionMessage}</p>
+          <div role="status" className="fixed bottom-4 left-4 z-40 flex max-w-sm items-center gap-2 rounded-xl border border-teal-200 bg-white px-4 py-2.5 text-sm text-teal-900 shadow-lg">
+            <p className="flex-1">{actionMessage}</p>
+            <button type="button" aria-label="Tutup pesan" onClick={() => setActionMessage("")} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full font-bold text-teal-800 hover:bg-teal-50">×</button>
+          </div>
         )}
         {loading && summary && (
           <p role="status" className="mt-3 text-sm text-slate-600">
-            Memuat ulang agregasi untuk filter baru...
+            Memuat data untuk filter baru...
           </p>
         )}
 
@@ -893,8 +865,7 @@ export default function App() {
             className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
           >
             <p className="flex-1">
-              Gagal memuat dashboard: {error}. Pastikan server backend dan
-              MongoDB berjalan.
+              Gagal memuat data dashboard. Silakan coba muat ulang.
             </p>
             <button
               type="button"
@@ -918,7 +889,7 @@ export default function App() {
                 ))}
               </div>
               <p className="py-6 text-center text-slate-600">
-                Memuat agregasi review dari MongoDB...
+                Memuat ringkasan review...
               </p>
             </div>
           )}
@@ -955,8 +926,7 @@ export default function App() {
                   {fmtFull.format(summary.totalReviews)}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Dari {fmtFull.format(summary.distinctProducts)} produk yang
-                  punya review dalam filter ini
+                  Dari {fmtFull.format(summary.distinctProducts)} produk
                 </p>
               </article>
               <article className={cardClass}>
@@ -967,10 +937,6 @@ export default function App() {
                   {fmt1(summary.avgRating)}
                   <span className="text-base font-semibold text-slate-500"> / 5</span>
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Dihitung dari seluruh {fmtFull.format(summary.totalReviews)}{" "}
-                  review dalam filter ini, termasuk yang tanpa teks.
-                </p>
               </article>
               <article className={cardClass}>
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -980,10 +946,7 @@ export default function App() {
                   {fmt1(summary.positiveShare)}%
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Dari {fmtFull.format(summary.sentimentClassified || 0)} review
-                  terklasifikasi leksikon. Skor rata-rata{" "}
-                  {fmt1(summary.avgSentimentScore)} adalah selisih hit kata
-                  positif dan negatif per review, bukan skala 0 sampai 5.
+                  Dari {fmtFull.format(summary.sentimentClassified || 0)} review bersentimen
                 </p>
               </article>
               <article className={cardClass}>
@@ -994,8 +957,7 @@ export default function App() {
                   {fmtFull.format(summary.lowRatingReviews)}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {fmt1(summary.lowRatingShare)}% dari total review, sumber
-                  keluhan utama ada di panel bawah
+                  {fmt1(summary.lowRatingShare)}% dari total review
                 </p>
               </article>
             </section>
