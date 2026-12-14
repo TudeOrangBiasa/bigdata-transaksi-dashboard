@@ -4,7 +4,7 @@ Grafik tren menggambar dua garis SVG (total review dan rating rendah) plus a pea
 
 ## Sub-features
 
-- `trend-month` renders monthly points with the orange peak dot on the highest-volume month.
+- `trend-month` renders monthly points with the brand peak dot (white ring) on the highest-volume month.
 - `trend-year` renders one point per year with the same two series.
 - `trend-empty` shows the empty message instead of a broken chart when a filter has no reviews.
 
@@ -33,3 +33,4 @@ Preconditions:
 - Early years (2015 to 2017) have tiny volumes next to 2025. The y-axis uses the data maximum, so early points hug the axis. That is correct scaling, not missing data.
 - `ResponsiveContainer` renders zero-size wrappers when the page is loaded hidden or before layout. Always wait for network idle plus about 2 seconds and read `clientWidth` on the wrapper before judging the chart blank.
 - Month labels are bucketed in Asia/Jakarta on the API side. Never re-bucket epoch seconds in UTC in the browser or in a checker script.
+- The trend legend has only two items (`Total review`, `Rating rendah`); the peak is carried by the dot and the `Puncak:` caption in the card header, with no third legend item. In the category chart, the red `Rating rendah tertinggi` legend appears only when the risky category is among the eight drawn bars.

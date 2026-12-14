@@ -14,20 +14,17 @@ import {
 import { fmtAxis, fmtFull } from "@/lib/format";
 
 const BAR_DEFAULT = "#0f766e";
-const BAR_RISK = "#e11d48";
+const BAR_RISK = "#be123c";
 
 export function TrendChart({ points, peak }) {
   return (
     <>
-      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-0.5 w-5 rounded bg-[#0f766e]" /> Total review
+          <span className="h-0.5 w-5 rounded bg-primary" /> Total review
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-0.5 w-5 rounded bg-[#e11d48]" /> Rating rendah
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#b45309]" /> Puncak volume
+          <span className="h-0.5 w-5 rounded bg-destructive" /> Rating rendah
         </span>
       </div>
       <div
@@ -37,8 +34,8 @@ export function TrendChart({ points, peak }) {
         <ResponsiveContainer width="100%" height={300}>
           <LineChart data={points} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="period" tick={{ fontSize: 11 }} minTickGap={36} />
-            <YAxis tickFormatter={fmtAxis} width={62} tick={{ fontSize: 11 }} />
+            <XAxis dataKey="period" tick={{ fontSize: 12 }} minTickGap={36} />
+            <YAxis tickFormatter={fmtAxis} width={62} tick={{ fontSize: 12 }} />
             <Tooltip formatter={(value, name) => [fmtFull.format(value), name]} />
             <Line
               type={points.length <= 2 ? "linear" : "monotone"}
@@ -54,7 +51,7 @@ export function TrendChart({ points, peak }) {
               type="monotone"
               dataKey="lowRating"
               name="Rating rendah"
-              stroke="#e11d48"
+              stroke="#be123c"
               strokeWidth={1.75}
               dot={false}
               activeDot={{ r: 3 }}
@@ -65,15 +62,15 @@ export function TrendChart({ points, peak }) {
                 x={peak.period}
                 y={peak.reviewCount}
                 r={6}
-                fill="#b45309"
+                fill="#0f766e"
                 stroke="#ffffff"
-                strokeWidth={2}
+                strokeWidth={2.5}
               />
             )}
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="mt-1 text-xs text-slate-500">
+      <p className="mt-1 text-xs text-muted-foreground">
         Periode terakhir belum penuh.
       </p>
     </>
@@ -82,15 +79,19 @@ export function TrendChart({ points, peak }) {
 
 export function CategoryBarChart({ data, riskyCategory }) {
   const sliced = data.slice(0, 8);
+  const showRiskLegend =
+    riskyCategory && sliced.some((d) => d.category === riskyCategory.category);
   return (
     <>
-      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#0f766e]" /> Volume aman
+          <span className="h-2.5 w-2.5 rounded-sm bg-primary" /> Volume aman
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#e11d48]" /> Rating rendah tertinggi
-        </span>
+        {showRiskLegend && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-destructive" /> Rating rendah tertinggi
+          </span>
+        )}
       </div>
       <div
         role="img"
@@ -102,11 +103,11 @@ export function CategoryBarChart({ data, riskyCategory }) {
             layout="vertical"
             margin={{ top: 4, right: 12, left: 4, bottom: 4 }}
           >
-            <XAxis type="number" tickFormatter={fmtAxis} tick={{ fontSize: 11 }} />
+            <XAxis type="number" tickFormatter={fmtAxis} tick={{ fontSize: 12 }} />
             <YAxis
               type="category"
               dataKey="label"
-              width={104}
+              width={124}
               tick={{ fontSize: 12 }}
             />
             <Tooltip formatter={(value) => [fmtFull.format(value), "Review"]} />

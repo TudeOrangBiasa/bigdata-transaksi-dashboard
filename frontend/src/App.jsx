@@ -55,12 +55,22 @@ import { toast } from "sonner";
 import { fmtFull, fmt1, fmtPrice } from "@/lib/format";
 import { getFixtureData } from "@/lib/worst-case-data";
 
+const loadCharts = () => import("@/components/charts");
 const TrendChart = lazy(() =>
-  import("@/components/charts").then((m) => ({ default: m.TrendChart })),
+  loadCharts().then((m) => ({ default: m.TrendChart })),
 );
 const CategoryBarChart = lazy(() =>
-  import("@/components/charts").then((m) => ({ default: m.CategoryBarChart })),
+  loadCharts().then((m) => ({ default: m.CategoryBarChart })),
 );
+
+let chartsPrefetched = false;
+function prefetchCharts() {
+  if (chartsPrefetched) return;
+  chartsPrefetched = true;
+  loadCharts().catch(() => {
+    chartsPrefetched = false;
+  });
+}
 
 // Mode data demo hanya aktif bila parameter data hadir di URL, misalnya
 // ?data=worst atau ?data=empty. Tanpa parameter, dashboard selalu memakai
@@ -101,9 +111,8 @@ async function fetchJson(url, options) {
 const SECTIONS = [
   { id: "ringkasan", label: "Ringkasan" },
   { id: "tren-kategori", label: "Tren & Kategori" },
-  { id: "produk-penyebab", label: "Produk & Penyebab" },
-  { id: "catatan-owner", label: "Temuan" },
-  { id: "catatan-pengguna", label: "Catatan Saya" },
+  { id: "produk-penyebab", label: "Produk & Keluhan" },
+  { id: "catatan-pengguna", label: "Tindak Lanjut" },
 ];
 
 function readInitialFilters() {
@@ -125,66 +134,6 @@ function prefersReducedMotion() {
   );
 }
 
-function buildInsights(summary, byCategory, trendPoints, topProducts, badReasons) {
-  const items = [];
-  const risky = byCategory
-    .filter((c) => c.reviewCount >= 1000)
-    .reduce(
-      (worst, c) => (!worst || c.lowRatingShare > worst.lowRatingShare ? c : worst),
-      null,
-    );
-  if (risky && risky.lowRatingShare > 0) {
-    items.push(
-      "Prioritas kategori: " + risky.label + " (" +
-      fmt1(risky.lowRatingShare) + "% rating rendah). Audit kualitas, kemasan, " +
-      "dan deskripsi sebelum restok.",
-    );
-  }
-  if (badReasons && badReasons.reasons.length > 0) {
-    const r = badReasons.reasons[0];
-    items.push(
-      "Keluhan utama: " + r.reason + " (" + fmtFull.format(r.count) +
-      " review, " + fmt1(r.share) + "% dari rating 1-2). Selesaikan masalah ini lebih dulu.",
-    );
-  }
-  if (summary && summary.totalReviews > 0) {
-    items.push(
-      "Rasio balasan penjual: " + fmt1(summary.sellerResponseRate) +
-      "%. Prioritaskan membalas review rating 1-2.",
-    );
-    items.push(
-      "Dari " + fmtFull.format(summary.totalReviews) + " review, " +
-      fmt1(summary.positiveShare) + "% positif dan " +
-      fmt1(summary.lowRatingShare) + "% rating 1-2.",
-    );
-  }
-  if (byCategory.length > 0) {
-    const top = byCategory[0];
-    items.push(
-      top.label + " paling banyak dibicarakan (" +
-      fmtFull.format(top.reviewCount) + " review, " + fmt1(top.positiveShare) + "% positif).",
-    );
-  }
-  if (trendPoints.length > 1) {
-    const peak = trendPoints.reduce((best, p) =>
-      p.reviewCount > best.reviewCount ? p : best,
-    );
-    items.push(
-      "Periode teramai " + peak.period + " (" +
-      fmtFull.format(peak.reviewCount) + " review, rating " +
-      fmt1(peak.avgRating) + "). Siapkan stok dan balasan saat volume naik.",
-    );
-  }
-  if (topProducts.length > 0) {
-    const t = topProducts[0];
-    items.push(
-      "Produk teramai: " + t.productName + " (" +
-      fmtFull.format(t.reviewCount) + " review, rating " + fmt1(t.avgRating) + ").",
-    );
-  }
-  return items;
-}
-
 
 export default function App() {
   const [category, setCategory] = useState(() => readInitialFilters().category);
@@ -198,7 +147,6 @@ export default function App() {
   const [summary, setSummary] = useState(null);
   const [byCategory, setByCategory] = useState([]);
   const [trendPoints, setTrendPoints] = useState([]);
-  const [topProducts, setTopProducts] = useState([]);
   const [badReasons, setBadReasons] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -229,6 +177,12 @@ export default function App() {
   const [annotationStatus, setAnnotationStatus] = useState("");
   const [annotationWatchedOnly, setAnnotationWatchedOnly] = useState(false);
   const [annotationQuery, setAnnotationQuery] = useState("");
+  const [annotationCounts, setAnnotationCounts] = useState({
+    perlu_dicek: 0,
+    dipantau: 0,
+    selesai: 0,
+  });
+  const [annotationPanelLoaded, setAnnotationPanelLoaded] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [actionMessage, setActionMessage] = useState("");
   const [annotationRefreshTick, setAnnotationRefreshTick] = useState(0);
@@ -248,6 +202,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(() => prefetchCharts(), {
+        timeout: 2000,
+      });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(() => prefetchCharts(), 2000);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
@@ -257,31 +223,26 @@ export default function App() {
       if (year) params.set("year", year);
       const trendParams = new URLSearchParams(params);
       trendParams.set("granularity", granularity);
-      const topParams = new URLSearchParams(params);
-      topParams.set("limit", "10");
       if (fixture) {
         setSummary(fixture.summary);
         setByCategory(fixture.byCategory);
         setTrendPoints(fixture.trendPoints);
-        setTopProducts(fixture.topProducts);
         setBadReasons(fixture.badReasons);
         setLoading(false);
         return;
       }
       try {
-        const [nextSummary, nextByCategory, nextTrend, nextTop, nextBad] =
+        const [nextSummary, nextByCategory, nextTrend, nextBad] =
           await Promise.all([
             fetchJson("/api/summary?" + params.toString()),
             fetchJson("/api/by-category?" + params.toString()),
             fetchJson("/api/trend?" + trendParams.toString()),
-            fetchJson("/api/top-products?" + topParams.toString()),
             fetchJson("/api/bad-reasons?" + params.toString()),
           ]);
         if (cancelled) return;
         setSummary(nextSummary);
         setByCategory(nextByCategory);
         setTrendPoints(nextTrend.points);
-        setTopProducts(nextTop);
         setBadReasons(nextBad);
       } catch (err) {
         if (!cancelled) setError(err.message);
@@ -425,13 +386,30 @@ export default function App() {
           if (cancelled) return;
           setAnnotationPanel(r.data || []);
           setAnnotationTotal(r.total || 0);
+          setAnnotationPanelLoaded(true);
         })
         .catch(() => {
           if (!cancelled) {
             setAnnotationPanel([]);
             setAnnotationTotal(0);
+            setAnnotationPanelLoaded(true);
           }
         });
+      const countStatuses = ["perlu_dicek", "dipantau", "selesai"];
+      Promise.all(
+        countStatuses.map((status) =>
+          fetchJson(
+            "/api/annotations?status=" + status + "&page=1&pageSize=1",
+          ).catch(() => null),
+        ),
+      ).then((results) => {
+        if (cancelled) return;
+        const next = {};
+        countStatuses.forEach((status, i) => {
+          next[status] = results[i]?.total || 0;
+        });
+        setAnnotationCounts(next);
+      });
     }, 300);
     return () => {
       cancelled = true;
@@ -683,10 +661,28 @@ export default function App() {
         )
       : null;
 
-  const insights = buildInsights(
-    summary, byCategory, trendPoints, topProducts, badReasons,
-  );
   const isEmpty = summary !== null && summary.totalReviews === 0;
+  const topBadReason =
+    badReasons && badReasons.reasons.length > 0 ? badReasons.reasons[0] : null;
+  const annotationGuideOnly =
+    annotationPanelLoaded &&
+    annotationTotal === 0 &&
+    !annotationStatus &&
+    !annotationWatchedOnly &&
+    !annotationQuery.trim();
+  const annotationStatusChips = [
+    {
+      value: "",
+      label: "Semua",
+      count:
+        annotationCounts.perlu_dicek +
+        annotationCounts.dipantau +
+        annotationCounts.selesai,
+    },
+    { value: "perlu_dicek", label: "Perlu dicek", count: annotationCounts.perlu_dicek },
+    { value: "dipantau", label: "Dipantau", count: annotationCounts.dipantau },
+    { value: "selesai", label: "Selesai", count: annotationCounts.selesai },
+  ];
   const riskyCategory = byCategory
     .filter((c) => c.reviewCount >= 1000)
     .reduce(
@@ -739,31 +735,31 @@ export default function App() {
       behavior: prefersReducedMotion() ? "auto" : "smooth",
     });
 
-  const selectClass = "mt-1.5 w-full sm:w-52";
+  const selectClass = "mt-2 w-full sm:w-52";
 
   const navLinkClass = (id) =>
-    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-3 sm:text-sm " +
+    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-3 sm:text-sm " +
     (activeSectionId === id
-      ? "bg-teal-700 text-white"
-      : "text-slate-700 hover:bg-slate-100");
+      ? "bg-primary text-primary-foreground"
+      : "text-foreground hover:bg-muted");
 
   return (
-    <div className="min-h-screen text-slate-900">
+    <div className="min-h-screen text-foreground">
       <a
         href="#konten-utama"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-teal-700 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
       >
         Lewati ke konten utama
       </a>
       <nav
         aria-label="Navigasi bagian"
-        className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur"
+        className="sticky top-0 z-40 border-b border-border bg-background/95 shadow-sm backdrop-blur"
       >
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:px-5">
-          <span className="hidden shrink-0 text-sm font-bold text-teal-800 md:inline">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-2 sm:px-5">
+          <span className="hidden shrink-0 text-sm font-bold text-primary md:inline">
             Sentimen Tokopedia
           </span>
-          <div ref={navLinksRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          <div ref={navLinksRef} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto sm:gap-1">
             {SECTIONS.map((section) => (
               <a
                 key={section.id}
@@ -772,6 +768,12 @@ export default function App() {
                   activeSectionId === section.id ? "location" : undefined
                 }
                 onClick={() => setActiveSectionId(section.id)}
+                onMouseEnter={
+                  section.id === "tren-kategori" ? prefetchCharts : undefined
+                }
+                onFocus={
+                  section.id === "tren-kategori" ? prefetchCharts : undefined
+                }
                 className={navLinkClass(section.id)}
               >
                 {section.label}
@@ -780,7 +782,7 @@ export default function App() {
           </div>
           {hasActiveFilter && !filterCardVisible && (
             <>
-              <span className="hidden max-w-44 truncate text-xs text-slate-600 lg:inline">
+              <span className="hidden max-w-44 truncate text-xs text-muted-foreground lg:inline">
                 {navFilterText}
               </span>
               <Button
@@ -796,23 +798,24 @@ export default function App() {
         </div>
       </nav>
       <div className="mx-auto max-w-6xl px-4 sm:px-5">
-        <header className="flex flex-wrap items-start justify-between gap-4 pb-2 pt-7">
-          <div>
-            <h1 className="text-2xl font-bold sm:text-3xl">
+        <header className="flex flex-wrap items-start justify-between gap-2 pb-2 pt-4">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold leading-tight">
               Dashboard Sentimen Review Tokopedia
             </h1>
-            <p className="mt-1.5 max-w-xl text-sm text-slate-600">
+            <p className="mt-1 max-w-xl text-sm text-muted-foreground">
               Ringkasan kepuasan pembeli dan prioritas perbaikan produk.
             </p>
           </div>
           {!error && (
-            <p className="max-w-sm text-xs leading-relaxed text-slate-500">{healthText}</p>
+            <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{healthText}</p>
           )}
         </header>
 
         <Card ref={filterCardRef} className="mt-4 rounded-2xl shadow-sm">
-          <CardContent className="flex flex-wrap items-end gap-5 p-5 pt-5">
-          <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
+          <CardContent className="flex flex-wrap items-end gap-2 p-4 sm:gap-4 sm:p-6">
+          <div className="grid w-full grid-cols-2 gap-2 sm:contents sm:gap-4">
+          <div className="col-span-2 flex min-w-0 flex-col text-sm font-semibold text-foreground sm:col-span-1 sm:w-auto">
             <Label htmlFor="filter-category">Kategori</Label>
             <Select
               value={category || "__all"}
@@ -831,7 +834,7 @@ export default function App() {
               </SelectContent>
             </Select>
           </div>
-          <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
+          <div className="flex min-w-0 flex-col text-sm font-semibold text-foreground sm:w-auto">
             <Label htmlFor="filter-year">Tahun review</Label>
             <Select
               value={year || "__all"}
@@ -850,7 +853,7 @@ export default function App() {
               </SelectContent>
             </Select>
           </div>
-          <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
+          <div className="flex min-w-0 flex-col text-sm font-semibold text-foreground sm:w-auto">
             <Label htmlFor="filter-granularity">Tren per</Label>
             <Select value={granularity} onValueChange={setGranularity}>
               <SelectTrigger id="filter-granularity" aria-label="Tren per" className={selectClass}>
@@ -862,15 +865,17 @@ export default function App() {
               </SelectContent>
             </Select>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={resetFilters}
-            disabled={!hasActiveFilter}
-            className="min-h-[44px] px-4"
-          >
-            Reset filter
-          </Button>
+          </div>
+          {hasActiveFilter && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={resetFilters}
+              className="min-h-[44px] px-4"
+            >
+              Reset filter
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -879,9 +884,20 @@ export default function App() {
           >
             Simpan tampilan
           </Button>
+          <span
+            role="status"
+            className="inline-flex h-11 items-center gap-2 text-sm text-muted-foreground"
+          >
+            {loading && summary ? (
+              <>
+                <Spinner />
+                Memuat data untuk filter baru...
+              </>
+            ) : null}
+          </span>
           {showPresetForm && (
             <div className="flex basis-full flex-wrap items-end gap-2">
-              <div className="flex flex-col gap-1.5 text-sm font-semibold text-slate-700">
+              <div className="flex flex-col gap-1.5 text-sm font-semibold text-foreground">
                 <Label htmlFor="preset-name">Nama tampilan</Label>
                 <Input
                   id="preset-name"
@@ -918,24 +934,17 @@ export default function App() {
           )}
           {savedPresets.length > 0 && (
             <div className="flex basis-full flex-wrap items-center gap-2" aria-label="Preset tampilan tersimpan">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tersimpan</span>
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tersimpan</span>
               {savedPresets.map((p) => (
-                <span key={p._id} className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-slate-300 bg-white py-1 pl-3 pr-1 text-sm">
-                  <Button type="button" variant="ghost" onClick={() => applyPreset(p)} className="min-h-[44px] px-1 font-medium text-slate-800">{p.name}</Button>
-                  <Button type="button" variant="ghost" size="icon" onClick={() => askDeletePreset(p)} aria-label={"Hapus tampilan " + p.name} className="min-h-[44px] min-w-[44px] rounded-full text-base font-bold text-slate-600">×</Button>
+                <span key={p._id} className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border bg-background py-1 pl-3 pr-1 text-sm">
+                  <Button type="button" variant="ghost" onClick={() => applyPreset(p)} className="min-h-[44px] px-1 font-medium text-foreground">{p.name}</Button>
+                  <Button type="button" variant="ghost" size="icon" onClick={() => askDeletePreset(p)} aria-label={"Hapus tampilan " + p.name} className="min-h-[44px] min-w-[44px] rounded-full text-lg font-bold text-muted-foreground">×</Button>
                 </span>
               ))}
             </div>
           )}
           </CardContent>
         </Card>
-
-        {loading && summary && (
-          <p role="status" className="mt-3 flex items-center gap-2 text-sm text-slate-600">
-            <Spinner />
-            Memuat data untuk filter baru...
-          </p>
-        )}
 
         {error && (
           <Alert variant="destructive" className="mt-4">
@@ -956,17 +965,46 @@ export default function App() {
         <main id="konten-utama" tabIndex={-1} className="pb-2 pt-4">
           {loading && !summary && (
             <div role="status" aria-label="Memuat agregasi review dari MongoDB" className="pt-2">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
-                {[0, 1, 2, 3].map((i) => (
-                  <Card key={i} className="h-28 rounded-2xl shadow-sm">
-                    <CardContent className="p-5 pt-5">
-                      <Skeleton className="h-3 w-24" />
-                      <Skeleton className="mt-3 h-7 w-20" />
+              <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <Card key={i} className="h-[144px] rounded-2xl shadow-sm">
+                    <CardContent className="p-6">
+                      <Skeleton className="h-3 w-28" />
+                      <Skeleton className="mt-4 h-8 w-32" />
+                      <Skeleton className="mt-4 h-4 w-48" />
                     </CardContent>
                   </Card>
                 ))}
               </div>
-              <p className="py-6 text-center text-slate-600">
+              <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3" aria-hidden="true">
+                <Card className="h-[420px] rounded-2xl shadow-sm lg:col-span-2">
+                  <CardContent className="p-6">
+                    <Skeleton className="h-5 w-32" />
+                    <Skeleton className="mt-4 h-[300px] w-full" />
+                  </CardContent>
+                </Card>
+                <Card className="h-[420px] rounded-2xl shadow-sm">
+                  <CardContent className="p-6">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="mt-4 h-[230px] w-full" />
+                  </CardContent>
+                </Card>
+              </div>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3" aria-hidden="true">
+                <Card className="h-[480px] rounded-2xl shadow-sm lg:col-span-2">
+                  <CardContent className="p-6">
+                    <Skeleton className="h-5 w-32" />
+                    <Skeleton className="mt-4 h-[360px] w-full" />
+                  </CardContent>
+                </Card>
+                <Card className="h-[480px] rounded-2xl shadow-sm">
+                  <CardContent className="p-6">
+                    <Skeleton className="h-5 w-44" />
+                    <Skeleton className="mt-4 h-[300px] w-full" />
+                  </CardContent>
+                </Card>
+              </div>
+              <p className="py-6 text-center text-muted-foreground">
                 Memuat ringkasan review...
               </p>
             </div>
@@ -992,81 +1030,117 @@ export default function App() {
 
             <section
               id="ringkasan"
-              className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+              className="mb-6 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
             >
               <Card className="rounded-2xl shadow-sm">
-                <CardContent className="p-5 pt-5">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                    <h2>Total review</h2>
+                <CardHeader>
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <h2>Perlu Perbaikan Dulu</h2>
                   </CardTitle>
-                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
-                    {fmtFull.format(summary.totalReviews)}
-                  </p>
-                  <CardDescription className="mt-1 text-xs text-slate-500">
-                    Dari {fmtFull.format(summary.distinctProducts)} produk
-                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {riskyCategory ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="break-words text-[32px] font-bold leading-tight text-destructive">
+                          {riskyCategory.label}
+                        </p>
+                        <Badge variant="destructive" className="tabular-nums">
+                          {fmt1(riskyCategory.lowRatingShare)}% rating rendah
+                        </Badge>
+                      </div>
+                      {topBadReason && (
+                        <p className="mt-2 break-words text-sm leading-relaxed">
+                          Keluhan utama: {topBadReason.reason} ({fmt1(topBadReason.share)}% dari rating 1-2).
+                        </p>
+                      )}
+                    </>
+                  ) : topBadReason ? (
+                    <>
+                      <p className="break-words text-[32px] font-bold leading-tight text-destructive">
+                        {topBadReason.reason}
+                      </p>
+                      <p className="mt-2 text-sm tabular-nums leading-relaxed">
+                        {fmtFull.format(topBadReason.count)} review ({fmt1(topBadReason.share)}% dari rating 1-2).
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="break-words text-[32px] font-bold leading-tight text-destructive">
+                        Tidak ada prioritas
+                      </p>
+                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                        Belum ada keluhan utama untuk filter ini.
+                      </p>
+                    </>
+                  )}
                 </CardContent>
               </Card>
               <Card className="rounded-2xl shadow-sm">
-                <CardContent className="p-5 pt-5">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                    <h2>Rata-rata rating</h2>
+                <CardHeader>
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <h2>Kepuasan dan Respon</h2>
                   </CardTitle>
-                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
-                    {fmt1(summary.avgRating)}
-                    <span className="text-base font-semibold text-slate-500"> / 5</span>
-                  </p>
-                </CardContent>
-              </Card>
-              <Card className="rounded-2xl shadow-sm">
-                <CardContent className="p-5 pt-5">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                    <h2>Review positif</h2>
-                  </CardTitle>
-                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-teal-800">
+                </CardHeader>
+                <CardContent>
+                  <p className="break-words text-[32px] font-bold tabular-nums leading-tight text-primary">
                     {fmt1(summary.positiveShare)}%
+                    <span className="ml-2 whitespace-nowrap text-sm font-semibold">positif</span>
                   </p>
-                  <CardDescription className="mt-1 text-xs text-slate-500">
-                    Dari {fmtFull.format(summary.sentimentClassified || 0)} review bersentimen
-                  </CardDescription>
+                  <p className="mt-2 text-sm tabular-nums leading-relaxed">
+                    Keluhan 1-2: {fmt1(summary.lowRatingShare)}% · Dibalas penjual: {fmt1(summary.sellerResponseRate)}%
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Basis {fmtFull.format(summary.sentimentClassified || 0)} ulasan berteks
+                  </p>
                 </CardContent>
               </Card>
               <Card className="rounded-2xl shadow-sm">
-                <CardContent className="p-5 pt-5">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                    <h2>Rating rendah (1-2)</h2>
+                <CardHeader>
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <h2>Volume dan Rating</h2>
                   </CardTitle>
-                  <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-rose-700">
-                    {fmtFull.format(summary.lowRatingReviews)}
+                </CardHeader>
+                <CardContent>
+                  <p className="break-words text-[32px] font-bold tabular-nums leading-tight">
+                    {fmtFull.format(summary.totalReviews)}
+                    <span className="ml-2 whitespace-nowrap text-sm font-semibold text-muted-foreground">review</span>
                   </p>
-                  <CardDescription className="mt-1 text-xs text-slate-500">
-                    {fmt1(summary.lowRatingShare)}% dari total review
-                  </CardDescription>
+                  <p className="mt-2 text-sm tabular-nums leading-relaxed">
+                    Rata-rata rating {fmt1(summary.avgRating)} / 5 dari {fmtFull.format(summary.distinctProducts)} produk
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {peak ? (
+                      <>Puncak: {peak.period} ({fmtFull.format(peak.reviewCount)} review)</>
+                    ) : (
+                      "Belum ada puncak review untuk filter ini."
+                    )}
+                  </p>
                 </CardContent>
               </Card>
             </section>
 
             <section
               id="tren-kategori"
-              className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
+              className="mb-6 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
             >
               <Card className="rounded-2xl shadow-sm lg:col-span-2">
-                <CardHeader className="p-5 pb-2">
+                <CardHeader className="pb-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <CardTitle className="text-base font-semibold text-slate-800">
+                  <CardTitle>
                     <h2>Tren review</h2>
                   </CardTitle>
                   {peak && (
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-foreground">
                       <span className="font-semibold">Puncak:</span> {peak.period} (
                       {fmtFull.format(peak.reviewCount)} review, rating {fmt1(peak.avgRating)})
                     </p>
                   )}
                 </div>
                 </CardHeader>
-                <CardContent className="px-5 pb-5">
+                <CardContent>
                 {trendPoints.length === 0 ? (
-                  <p className="py-8 text-sm text-slate-500">
+                  <p className="py-8 text-sm text-muted-foreground">
                     Tidak ada data tren untuk filter ini.
                   </p>
                 ) : (
@@ -1080,17 +1154,17 @@ export default function App() {
               </Card>
 
               <Card className="rounded-2xl shadow-sm">
-                <CardHeader className="p-5 pb-2">
-                  <CardTitle className="text-base font-semibold text-slate-800">
+                <CardHeader className="pb-2">
+                  <CardTitle>
                     <h2>Review per kategori</h2>
                   </CardTitle>
-                  <CardDescription className="text-sm text-slate-500">
+                  <CardDescription>
                     {Math.min(8, byCategory.length)} kategori dengan review terbanyak
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="px-5 pb-5 pt-0">
+                <CardContent>
                 {byCategory.length === 0 ? (
-                  <p className="py-8 text-sm text-slate-500">
+                  <p className="py-8 text-sm text-muted-foreground">
                     Tidak ada data kategori untuk filter ini.
                   </p>
                 ) : (
@@ -1098,19 +1172,19 @@ export default function App() {
                     <Suspense fallback={<Skeleton className="h-[230px] w-full" />}>
                       <CategoryBarChart data={byCategory} riskyCategory={riskyCategory} />
                     </Suspense>
-                    <ul className="mt-2 space-y-1 text-xs text-slate-500">
+                    <ul className="mt-4 text-sm text-muted-foreground">
                       {byCategory.slice(0, 4).map((d) => (
-                        <li key={d.category} className="flex flex-wrap items-center gap-1">
-                          <span className="tabular-nums">
+                        <li key={d.category} className="flex items-center justify-between gap-2 py-1">
+                          <span className="min-w-0 tabular-nums">
                             {d.label} · {fmt1(d.avgRating)} ★ · {fmt1(d.lowRatingShare)}% rendah
                           </span>
                           <Button
                             type="button"
                             variant="ghost"
                             onClick={() => openAnnotationForm({ targetType: "category", targetKey: d.category, targetLabel: d.label, existing: annotationsByCategory[d.category] })}
-                            className="min-h-[44px] px-2 text-xs font-semibold text-teal-800"
+                            className="min-h-[44px] shrink-0 px-2 text-sm font-semibold text-primary"
                           >
-                            {annotationsByCategory[d.category] ? "Ubah" : "Catat"}
+                            {annotationsByCategory[d.category] ? "Ubah tanda" : "Tandai"}
                           </Button>
                         </li>
                       ))}
@@ -1123,17 +1197,17 @@ export default function App() {
 
             <section
               id="produk-penyebab"
-              className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
+              className="mb-6 grid scroll-mt-20 grid-cols-1 items-start gap-4 lg:grid-cols-3"
             >
               <Card className="rounded-2xl shadow-sm lg:col-span-2">
-                <CardHeader className="p-5 pb-2">
-                  <CardTitle className="text-base font-semibold text-slate-800">
+                <CardHeader className="pb-2">
+                  <CardTitle>
                     <h2>Daftar produk</h2>
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="px-5 pb-5 pt-0">
+                <CardContent>
                 <div className="mb-3 flex flex-wrap items-end gap-3">
-                  <div className="flex flex-col gap-1.5 text-sm font-semibold text-slate-700">
+                  <div className="flex flex-col gap-1.5 text-sm font-semibold text-foreground">
                     <Label htmlFor="product-search">Cari produk</Label>
                     <Input
                       id="product-search"
@@ -1144,7 +1218,7 @@ export default function App() {
                       className="min-h-[44px] w-full px-2.5 font-normal sm:w-64"
                     />
                   </div>
-                  <div className="flex flex-col text-sm font-semibold text-slate-700">
+                  <div className="flex flex-col text-sm font-semibold text-foreground">
                     <Label htmlFor="product-sort">Urutkan</Label>
                     <Select value={productSort} onValueChange={setProductSort}>
                       <SelectTrigger id="product-sort" aria-label="Urutkan" className="mt-1.5 w-full font-normal sm:w-56">
@@ -1163,13 +1237,13 @@ export default function App() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <Button asChild variant="outline" className="min-h-[44px] px-3 font-semibold text-teal-800">
+                  <Button asChild variant="outline" className="min-h-[44px] px-3 font-semibold text-primary">
                     <a href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}>
                       Unduh CSV
                     </a>
                   </Button>
                 </div>
-                <p className="mb-2 text-xs text-slate-500 sm:hidden">
+                <p className="mb-2 text-xs text-muted-foreground sm:hidden">
                   Geser tabel ke samping
                 </p>
                 <Table
@@ -1179,19 +1253,19 @@ export default function App() {
                 >
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-slate-500">#</TableHead>
-                        <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-slate-500">Produk</TableHead>
-                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Harga</TableHead>
-                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Review</TableHead>
-                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Rating</TableHead>
-                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Positif</TableHead>
-                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Aksi</TableHead>
+                        <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-muted-foreground">#</TableHead>
+                        <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-muted-foreground">Produk</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-muted-foreground">Harga</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-muted-foreground">Review</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-muted-foreground">Rating</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-muted-foreground">Positif</TableHead>
+                        <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-muted-foreground">Aksi</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {productsData.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={7} className="px-2 py-4 text-slate-500">
+                          <TableCell colSpan={7} className="px-2 py-4 text-muted-foreground">
                             Tidak ada produk untuk filter ini.
                           </TableCell>
                         </TableRow>
@@ -1202,7 +1276,7 @@ export default function App() {
                             <TableCell className="max-w-[280px] px-2 py-2">
                               <span className="line-clamp-2 [overflow-wrap:anywhere]" title={r.productName}>{r.productName}</span>
                               {category === "" && (
-                                <span className="block text-xs text-slate-500">{r.label}</span>
+                                <span className="block text-xs text-muted-foreground">{r.label}</span>
                               )}
                             </TableCell>
                             <TableCell className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
@@ -1217,7 +1291,7 @@ export default function App() {
                             </TableCell>
                             <TableCell className="px-2 py-2 text-right">
                               {annotationsByProduct[r.productId] && (
-                                <Badge variant="secondary" className="mb-1 ml-auto block w-fit text-[11px] font-semibold uppercase tracking-wide text-teal-800">
+                                <Badge variant="secondary" className="mb-1 ml-auto block w-fit text-xs font-semibold uppercase tracking-wide text-primary">
                                   {annotationsByProduct[r.productId].status.replaceAll("_", " ")}
                                 </Badge>
                               )}
@@ -1226,9 +1300,9 @@ export default function App() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => openAnnotationForm({ targetType: "product", targetKey: r.productId, targetLabel: r.productName, existing: annotationsByProduct[r.productId] })}
-                                className="min-h-[44px] px-2.5 text-xs font-semibold text-teal-800"
+                                className="min-h-[44px] px-2.5 text-sm font-semibold text-primary"
                               >
-                                {annotationsByProduct[r.productId] ? "Ubah" : "Catat"}
+                                {annotationsByProduct[r.productId] ? "Ubah tanda" : "Tandai"}
                               </Button>
                             </TableCell>
                           </TableRow>
@@ -1246,7 +1320,7 @@ export default function App() {
                   >
                     Sebelumnya
                   </Button>
-                  <span className="text-sm tabular-nums text-slate-600">
+                  <span className="text-sm tabular-nums text-muted-foreground">
                     Halaman {productsPage} dari {productsTotalPages || 1} · {fmtFull.format(productsTotal)} produk
                   </span>
                   <Button
@@ -1263,17 +1337,17 @@ export default function App() {
               </Card>
 
               <Card className="rounded-2xl shadow-sm">
-                <CardHeader className="p-5 pb-2">
-                  <CardTitle className="text-base font-semibold text-slate-800">
+                <CardHeader className="pb-2">
+                  <CardTitle>
                     <h2>Penyebab rating rendah</h2>
                   </CardTitle>
-                  <CardDescription className="text-sm text-slate-500">
+                  <CardDescription>
                     Keluhan dari {fmtFull.format(badReasons?.totalLowRating || 0)} review rating 1-2
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="px-5 pb-5 pt-0">
+                <CardContent>
                 {!badReasons || badReasons.reasons.length === 0 ? (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-muted-foreground">
                     Tidak ada alasan rating rendah untuk filter ini.
                   </p>
                 ) : (
@@ -1283,14 +1357,14 @@ export default function App() {
                       <li key={r.reason}>
                         <div className="flex items-baseline justify-between gap-2 text-sm">
                           <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{r.reason}</span>
-                          <span className="shrink-0 whitespace-nowrap text-slate-500">
+                          <span className="shrink-0 whitespace-nowrap text-muted-foreground">
                             {fmtFull.format(r.count)} ({fmt1(r.share)}%)
                           </span>
                         </div>
                         <Progress
                           value={(r.count / badReasons.reasons[0].count) * 100}
                           aria-label={r.reason}
-                          className="mt-1 h-2 [&>div]:bg-[#e11d48]"
+                          className="mt-1 h-2 [&>div]:bg-destructive"
                         />
                       </li>
                     ))}
@@ -1301,63 +1375,51 @@ export default function App() {
               </Card>
             </section>
 
-            <section id="catatan-owner" className="mb-4 scroll-mt-20">
-              <Card className="rounded-2xl shadow-sm">
-                <CardHeader className="p-5 pb-2">
-                  <CardTitle className="text-base font-semibold text-slate-800">
-                    <h2>Ringkasan temuan untuk owner</h2>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="px-5 pb-5 pt-0">
-                  {insights.length === 0 ? (
-                    <p className="text-sm text-slate-500">
-                      Belum ada temuan untuk filter ini.
-                    </p>
-                  ) : (
-                    <ul className="list-disc space-y-2 break-words pl-5 text-sm leading-relaxed">
-                      {insights.map((text, i) => (
-                        <li key={i}>{text}</li>
-                      ))}
-                    </ul>
-                  )}
-                </CardContent>
-              </Card>
-            </section>
-
           </>)}
         </main>
 
         {summary && (
-          <section id="catatan-pengguna" className="mb-4 scroll-mt-20">
+          <section id="catatan-pengguna" className="mb-6 scroll-mt-20">
             <Card className="rounded-2xl shadow-sm">
-              <CardHeader className="p-5 pb-2">
-                <CardTitle className="text-base font-semibold text-slate-800">
-                  <h2>Catatan dan pantauan saya</h2>
+              <CardHeader className="pb-2">
+                <CardTitle>
+                  <h2>Tindak Lanjut Saya</h2>
                 </CardTitle>
-                <CardDescription className="text-sm text-slate-500">
-                  Catatan tindak lanjut pribadi untuk produk dan kategori.
+                <CardDescription>
+                  Daftar produk dan kategori yang Anda tandai untuk dicek ulang.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="px-5 pb-5 pt-0">
-              <div className="mb-3 flex flex-wrap items-end gap-3">
-                <div className="flex flex-col text-sm font-semibold text-slate-700">
-                  <Label htmlFor="annotation-status-filter">Status</Label>
-                  <Select
-                    value={annotationStatus || "__all"}
-                    onValueChange={(v) => { setAnnotationStatus(v === "__all" ? "" : v); setAnnotationPage(1); }}
+              <CardContent>
+              {annotationGuideOnly ? (
+                <p className="py-4 text-sm leading-relaxed text-muted-foreground">
+                  Belum ada yang ditandai.{" "}
+                  <a
+                    href="#produk-penyebab"
+                    className="font-semibold text-primary underline-offset-4 hover:underline"
                   >
-                    <SelectTrigger id="annotation-status-filter" aria-label="Status" className="mt-1.5 w-full font-normal sm:w-48">
-                      <SelectValue placeholder="Semua status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__all">Semua status</SelectItem>
-                      <SelectItem value="perlu_dicek">Perlu dicek</SelectItem>
-                      <SelectItem value="dipantau">Dipantau</SelectItem>
-                      <SelectItem value="selesai">Selesai</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-slate-700">
+                    Pilih produk atau kategori untuk ditandai
+                  </a>{" "}
+                  di bagian Produk dan Keluhan.
+                </p>
+              ) : (
+                <>
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                {annotationStatusChips.map((chip) => (
+                  <Button
+                    key={chip.value || "semua"}
+                    type="button"
+                    variant={annotationStatus === chip.value ? "default" : "outline"}
+                    aria-pressed={annotationStatus === chip.value}
+                    onClick={() => {
+                      setAnnotationStatus(annotationStatus === chip.value ? "" : chip.value);
+                      setAnnotationPage(1);
+                    }}
+                    className="min-h-[44px] px-3 text-sm tabular-nums"
+                  >
+                    {chip.label} · {fmtFull.format(chip.count)}
+                  </Button>
+                ))}
+                <div className="flex min-h-[44px] items-center gap-2 px-2 text-sm font-semibold text-foreground">
                   <Checkbox
                     id="annotation-watched-only"
                     checked={annotationWatchedOnly}
@@ -1365,7 +1427,9 @@ export default function App() {
                   />
                   <Label htmlFor="annotation-watched-only" className="inline-flex min-h-[44px] cursor-pointer items-center">Hanya yang dipantau</Label>
                 </div>
-                <div className="flex flex-col gap-1.5 text-sm font-semibold text-slate-700">
+              </div>
+              <div className="mb-3 flex flex-wrap items-end gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-semibold text-foreground sm:max-w-sm">
                   <Label htmlFor="annotation-search">Cari catatan</Label>
                   <Input
                     id="annotation-search"
@@ -1373,18 +1437,18 @@ export default function App() {
                     value={annotationQuery}
                     onChange={(e) => { setAnnotationQuery(e.target.value); setAnnotationPage(1); }}
                     placeholder="Kata kunci catatan"
-                    className="min-h-[44px] w-full px-2.5 font-normal sm:w-56"
+                    className="min-h-[44px] w-full px-2.5 font-normal"
                   />
                 </div>
-                <Button asChild variant="outline" className="min-h-[44px] px-3 font-semibold text-teal-800">
+                <Button asChild variant="outline" className="min-h-[44px] px-3 font-semibold text-primary">
                   <a href={API_BASE + "api/annotations/export.csv?" + annotationExportParams.toString()}>
                     Unduh CSV
                   </a>
                 </Button>
               </div>
               {annotationPanel.length === 0 ? (
-                <p className="py-4 text-sm text-slate-500">
-                  Belum ada catatan yang cocok. Gunakan tombol Catat pada tabel produk atau daftar kategori untuk membuat catatan pertama.
+                <p className="py-4 text-sm text-muted-foreground">
+                  Belum ada catatan yang cocok. Gunakan tombol Tandai pada tabel produk atau daftar kategori untuk membuat catatan pertama.
                 </p>
               ) : (
                 <ul>
@@ -1394,18 +1458,18 @@ export default function App() {
                       <li className="flex flex-wrap items-center gap-2 py-3">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium">{annotationLabelFor(ann)}</p>
-                          <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
-                            <Badge variant="secondary" className="font-semibold uppercase tracking-wide text-teal-800">{ann.status.replaceAll("_", " ")}</Badge>
+                          <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                            <Badge variant="secondary" className="font-semibold uppercase tracking-wide text-primary">{ann.status.replaceAll("_", " ")}</Badge>
                             {ann.isWatched ? <span>· Dipantau</span> : ""}
                             <span>· Diubah{" "}{new Date(ann.updatedAt).toLocaleDateString("id-ID")}</span>
                           </p>
-                          {ann.note && <p className="mt-1 text-sm text-slate-700">{ann.note}</p>}
+                          {ann.note && <p className="mt-1 text-sm text-foreground">{ann.note}</p>}
                         </div>
                         <Button
                           type="button"
                           variant="outline"
                           onClick={() => openAnnotationForm({ targetType: ann.targetType, targetKey: ann.targetKey, targetLabel: annotationLabelFor(ann), existing: ann })}
-                          className="min-h-[44px] px-3 font-semibold text-teal-800"
+                          className="min-h-[44px] px-3 font-semibold text-primary"
                         >
                           Ubah
                         </Button>
@@ -1432,7 +1496,7 @@ export default function App() {
                 >
                   Sebelumnya
                 </Button>
-                <span className="text-sm tabular-nums text-slate-600">
+                <span className="text-sm tabular-nums text-muted-foreground">
                   Halaman {annotationPage} · {fmtFull.format(annotationTotal)} catatan
                 </span>
                 <Button
@@ -1445,18 +1509,24 @@ export default function App() {
                   Berikutnya
                 </Button>
               </div>
+                </>
+              )}
               </CardContent>
             </Card>
           </section>
         )}
 
-        <Separator />
-        <footer
-          id="sumber-data"
-          className="scroll-mt-20 pb-24 pt-4 text-sm leading-relaxed text-slate-600"
-        >
-          <p>Sumber data: Tokopedia Product and Review Dataset (Kaggle, 2025).</p>
-        </footer>
+        {summary && (
+          <>
+            <Separator />
+            <footer
+              id="sumber-data"
+              className="scroll-mt-20 pb-24 pt-4 text-sm leading-relaxed text-muted-foreground"
+            >
+              <p>Sumber data: Tokopedia Product and Review Dataset (Kaggle, 2025).</p>
+            </footer>
+          </>
+        )}
       </div>
       {annotationForm && (
         <Dialog
@@ -1465,16 +1535,16 @@ export default function App() {
             if (!open) setAnnotationForm(null);
           }}
         >
-          <DialogContent className="max-w-md rounded-2xl p-5 shadow-xl">
+          <DialogContent className="max-w-md rounded-2xl p-4 shadow-xl sm:p-6">
             <DialogHeader>
-              <DialogTitle className="text-base font-semibold text-slate-900">
-                {annotationForm.mode === "edit" ? "Ubah catatan" : "Catat"}
+              <DialogTitle>
+                {annotationForm.mode === "edit" ? "Ubah tanda" : "Tandai item"}
               </DialogTitle>
-              <DialogDescription title={annotationForm.targetLabel} className="line-clamp-2 text-sm text-slate-600">
+              <DialogDescription title={annotationForm.targetLabel} className="line-clamp-2">
                 {annotationForm.targetLabel}
               </DialogDescription>
             </DialogHeader>
-            <div className="flex flex-col text-sm font-semibold text-slate-700">
+            <div className="flex flex-col text-sm font-semibold text-foreground">
               <Label htmlFor="annotation-status">Status tindak lanjut</Label>
               <Select
                 value={annotationForm.status}
@@ -1490,7 +1560,7 @@ export default function App() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex min-h-[44px] items-center gap-2 text-sm font-medium text-slate-700">
+            <div className="flex min-h-[44px] items-center gap-2 px-2 text-sm font-medium text-foreground">
               <Checkbox
                 id="annotation-form-watched"
                 checked={annotationForm.isWatched}
@@ -1500,7 +1570,7 @@ export default function App() {
                 {annotationForm.targetType === "product" ? "Pantau produk ini" : "Pantau kategori ini"}
               </Label>
             </div>
-            <div className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+            <div className="flex flex-col gap-1 text-sm font-semibold text-foreground">
               <Label htmlFor="annotation-note">Catatan</Label>
               <Textarea
                 id="annotation-note"
@@ -1511,7 +1581,7 @@ export default function App() {
                 className="w-full px-2.5 font-normal"
               />
             </div>
-            <p className="text-right text-xs tabular-nums text-slate-500">{annotationForm.note.length}/500</p>
+            <p className="text-right text-xs tabular-nums text-muted-foreground">{annotationForm.note.length}/500</p>
             {annotationForm.error && (
               <Alert variant="destructive">
                 <AlertDescription>{annotationForm.error}</AlertDescription>
@@ -1577,13 +1647,13 @@ export default function App() {
 
       {DATA_PARAMS.has("data") && (
         <nav aria-label="Data demo" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
-          <div className="flex rounded-full bg-slate-200 p-1 text-xs font-medium shadow">
+          <div className="flex rounded-full bg-muted p-1 text-xs font-medium shadow">
             {DEMO_SEGMENTS.map((seg) => (
               <a
                 key={seg.id}
                 href={seg.href}
                 aria-current={seg.active ? "true" : undefined}
-                className={seg.active ? "rounded-full bg-white px-3 py-1.5 text-slate-900 shadow" : "rounded-full px-3 py-1.5 text-slate-600"}
+                className={seg.active ? "rounded-full bg-background px-3 py-1.5 text-foreground shadow" : "rounded-full px-3 py-1.5 text-muted-foreground"}
               >
                 {seg.label}
               </a>

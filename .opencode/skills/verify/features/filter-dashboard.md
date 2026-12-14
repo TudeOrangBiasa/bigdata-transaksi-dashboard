@@ -1,6 +1,6 @@
 # Filter dashboard mengubah semua angka
 
-Memilih kategori atau tahun di dashboard menghitung ulang kartu, grafik tren, grafik kategori, tabel produk, panel penyebab, dan catatan owner dari filter yang sama, dan nilai yang tampil sama dengan jawaban API untuk filter itu.
+Memilih kategori atau tahun di dashboard menghitung ulang kartu keputusan, grafik tren, grafik kategori, tabel produk, dan panel penyebab dari filter yang sama, dan nilai yang tampil sama dengan jawaban API untuk filter itu.
 
 ## Sub-features
 
@@ -19,11 +19,11 @@ Memilih kategori atau tahun di dashboard menghitung ulang kartu, grafik tren, gr
 Preconditions:
 
 - Server healthy at `http://localhost:4020` per the Doctor check in SKILL.md.
-- Page loaded with no error banner and Total review card showing 1.228.798.
+- Page loaded with no error banner and the Volume dan Rating decision card showing 1.228.798.
 
-- **Record the baseline.** Read the Total review card and request the unfiltered summary. Run `curl -s "http://localhost:4020/api/summary"`. The card equals `totalReviews` in the response.
-- **Apply the category filter.** In the browser session, activate the `Kategori` combobox, take a fresh snapshot, then activate the `Elektronik` option, then wait 2 seconds. The Total review card drops from 1.228.798 to the Elektronik-only total.
-- **Confirm against the API.** Run `curl -s "http://localhost:4020/api/summary?category=elektronik"`. `totalReviews`, `avgRating`, and `positiveShare` in the response equal the three visible cards (rating and share formatted with one decimal in id-ID).
+- **Record the baseline.** Read the Volume dan Rating card and request the unfiltered summary. Run `curl -s "http://localhost:4020/api/summary"`. The card figure equals `totalReviews` in the response.
+- **Apply the category filter.** In the browser session, activate the `Kategori` combobox, take a fresh snapshot, then activate the `Elektronik` option, then wait 2 seconds. The Volume dan Rating card figure drops from 1.228.798 to the Elektronik-only total.
+- **Confirm against the API.** Run `curl -s "http://localhost:4020/api/summary?category=elektronik"`. `totalReviews` and `avgRating` in the response equal the figures in the Volume dan Rating card, and `positiveShare` equals the figure in the Kepuasan dan Respon card (rating and share formatted with one decimal in id-ID).
 - **Apply the year filter on top.** Activate the `Tahun review` combobox, choose `2025`, and wait. Run `curl -s "http://localhost:4020/api/summary?category=elektronik&year=2025"`. All cards match the combined-filter response.
 - **Clear the filters.** Open each combobox and choose `Semua kategori` and `Semua tahun`, then wait. Cards return to the baseline values from step one.
 - **Proof.** Save `curl -s "http://localhost:4020/api/summary?category=elektronik&year=2025"` to `artifacts/verify/filter-dashboard/summary-elektronik-2025.json` and screenshot the filtered page to `artifacts/verify/filter-dashboard/filter-elektronik-2025.png` before clearing.
