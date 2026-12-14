@@ -1,0 +1,30 @@
+{
+  "name": "bigdata-transaksi-dashboard",
+  "version": "1.0.0",
+  "description": "Dashboard owner untuk keputusan bisnis dari dataset transaksi modul MERN (Big Data, Tugas Kedua)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "build": "vite build",
+    "dev:frontend": "vite",
+    "dev:api": "node src/server.js",
+    "import": "node src/import.js",
+    "import:sample": "node src/import.js --limit 20",
+    "export-summary": "node scripts/export-summary.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "mongodb": "^6.8.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3",
+    "stream-json": "^2.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.2"
+  }
+}
