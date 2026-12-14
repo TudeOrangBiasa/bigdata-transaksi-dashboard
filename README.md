@@ -277,7 +277,7 @@ Status anotasi adalah enum `perlu_dicek`, `dipantau`, atau `selesai`. `isWatched
 - Tabel produk yang bisa dicari namanya, diurutkan lewat sort allowlist server, dinavigasi per halaman, dan diunduh sebagai CSV halaman aktif.
 - Preset tampilan filter yang disimpan pengguna, diterapkan dengan satu klik, dan dihapus lewat dialog konfirmasi.
 - Catatan keputusan per produk dan per kategori dengan status tindak lanjut dan pilihan pantauan, lengkap dengan panel Catatan dan pantauan saya yang bisa difilter, dicari, dinavigasi, diubah, dihapus, dan diekspor sebagai CSV.
-- Blok Catatan untuk owner yang dibuat dari angka terfilter: konsentrasi masalah rating rendah per kategori, penyebab dominan, periode puncak, produk bervolume tertinggi, dan rasio balasan penjual.
+- Ringkasan temuan untuk owner yang dibuat dari angka terfilter dengan prioritas kategori berisiko, keluhan utama, dan rasio balasan penjual di urutan teratas, diikuti ringkasan sentimen, kategori terpadat, periode teramai, dan produk teramai.
 
 ## Hasil agregasi kunci (review unik, terverifikasi)
 

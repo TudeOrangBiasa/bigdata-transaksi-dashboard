@@ -10,7 +10,7 @@ Tabel produk paling banyak direview menampilkan produk dengan review unik terban
 
 ## How to get to it (user POV)
 
-- Open the dashboard and look at the `Produk paling banyak direview` table below the charts.
+- Open the dashboard and look at the `Daftar produk` table below the charts.
 - Use `Kategori` and `Tahun review` in the filter card to re-rank the table.
 
 ## Driving it with bb browser-automation and curl
