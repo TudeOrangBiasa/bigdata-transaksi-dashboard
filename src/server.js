@@ -831,7 +831,7 @@ app.get("/api/saved-filters", async (req, res) => {
       qMax: 60,
     });
     if (Object.keys(fields).length > 0) return sendValidation(res, fields);
-    const db = await getUserDb();
+    await getUserDb();
     const match = { ownerId: OWNER_ID };
     if (params.q) match.name = { $regex: params.q, $options: "i" };
     const [facet] = await aggregate(SAVED_FILTERS_COLLECTION, [

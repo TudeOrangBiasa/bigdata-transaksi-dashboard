@@ -40,6 +40,19 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Progress } from "@/components/ui/progress";
+import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
+import {
   Bar,
   BarChart,
   CartesianGrid,
@@ -403,20 +416,9 @@ export default function App() {
   }, [annotationStatus, annotationWatchedOnly, annotationQuery, annotationPage, annotationRefreshTick]);
 
   useEffect(() => {
-    function onKey(e) {
-      if (e.key === "Escape") {
-        setConfirmDialog(null);
-        setAnnotationForm(null);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    if (!actionMessage) return undefined;
-    const t = setTimeout(() => setActionMessage(""), 6000);
-    return () => clearTimeout(t);
+    if (!actionMessage) return;
+    toast.success(actionMessage);
+    setActionMessage("");
   }, [actionMessage]);
 
   function applyPreset(preset) {
@@ -716,7 +718,7 @@ export default function App() {
   const selectClass = "mt-1.5 w-full sm:w-52";
 
   const navLinkClass = (id) =>
-    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-2.5 text-xs font-medium sm:px-3 sm:text-sm " +
+    "inline-flex min-h-[44px] shrink-0 items-center rounded-full px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-3 sm:text-sm " +
     (activeSectionId === id
       ? "bg-teal-700 text-white"
       : "text-slate-700 hover:bg-slate-100");
@@ -787,12 +789,12 @@ export default function App() {
         <Card ref={filterCardRef} className="mt-4 rounded-2xl shadow-sm">
           <CardContent className="flex flex-wrap items-end gap-5 p-5 pt-5">
           <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
-            Kategori
+            <Label htmlFor="filter-category">Kategori</Label>
             <Select
               value={category || "__all"}
               onValueChange={(v) => setCategory(v === "__all" ? "" : v)}
             >
-              <SelectTrigger aria-label="Kategori" className={selectClass}>
+              <SelectTrigger id="filter-category" aria-label="Kategori" className={selectClass}>
                 <SelectValue placeholder="Semua kategori" />
               </SelectTrigger>
               <SelectContent>
@@ -806,12 +808,12 @@ export default function App() {
             </Select>
           </div>
           <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
-            Tahun review
+            <Label htmlFor="filter-year">Tahun review</Label>
             <Select
               value={year || "__all"}
               onValueChange={(v) => setYear(v === "__all" ? "" : v)}
             >
-              <SelectTrigger aria-label="Tahun review" className={selectClass}>
+              <SelectTrigger id="filter-year" aria-label="Tahun review" className={selectClass}>
                 <SelectValue placeholder="Semua tahun" />
               </SelectTrigger>
               <SelectContent>
@@ -825,9 +827,9 @@ export default function App() {
             </Select>
           </div>
           <div className="flex w-full flex-col text-sm font-semibold text-slate-700 sm:w-auto">
-            Tren per
+            <Label htmlFor="filter-granularity">Tren per</Label>
             <Select value={granularity} onValueChange={setGranularity}>
-              <SelectTrigger aria-label="Tren per" className={selectClass}>
+              <SelectTrigger id="filter-granularity" aria-label="Tren per" className={selectClass}>
                 <SelectValue placeholder="Per bulan" />
               </SelectTrigger>
               <SelectContent>
@@ -904,12 +906,6 @@ export default function App() {
           </CardContent>
         </Card>
 
-        {actionMessage && (
-          <div role="status" className="fixed bottom-4 left-4 z-40 flex max-w-sm items-center gap-2 rounded-xl border border-teal-200 bg-white px-4 py-2.5 text-sm text-teal-900 shadow-lg">
-            <p className="flex-1">{actionMessage}</p>
-            <Button type="button" variant="ghost" size="icon" aria-label="Tutup pesan" onClick={() => setActionMessage("")} className="min-h-[44px] min-w-[44px] rounded-full font-bold text-teal-800">×</Button>
-          </div>
-        )}
         {loading && summary && (
           <p role="status" className="mt-3 flex items-center gap-2 text-sm text-slate-600">
             <Spinner />
@@ -918,18 +914,15 @@ export default function App() {
         )}
 
         {error && (
-          <Alert
-            variant="destructive"
-            className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border-red-300 bg-red-50 px-4 py-3 text-red-800"
-          >
-            <AlertDescription className="flex-1">
+          <Alert variant="destructive" className="mt-4">
+            <AlertDescription>
               Gagal memuat data dashboard. Silakan coba muat ulang.
             </AlertDescription>
             <Button
               type="button"
               variant="outline"
               onClick={() => setReloadTick((tick) => tick + 1)}
-              className="min-h-[44px] px-3 font-semibold text-red-800"
+              className="mt-2 min-h-[44px] px-3 font-semibold"
             >
               Coba muat ulang
             </Button>
@@ -957,11 +950,8 @@ export default function App() {
 
           {summary && (<>
             {isEmpty && !loading && (
-              <Alert
-                role="status"
-                className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border-amber-300 bg-amber-50 px-4 py-3 text-amber-900"
-              >
-                <AlertDescription className="flex-1">
+              <Alert variant="warning" role="status" className="mb-4">
+                <AlertDescription>
                   Tidak ada review untuk filter terpilih. Coba longgarkan filter
                   kategori atau tahun.
                 </AlertDescription>
@@ -969,7 +959,7 @@ export default function App() {
                   type="button"
                   variant="outline"
                   onClick={resetFilters}
-                  className="min-h-[44px] px-3 font-semibold text-amber-900"
+                  className="mt-2 min-h-[44px] px-3 font-semibold"
                 >
                   Reset filter
                 </Button>
@@ -1225,9 +1215,9 @@ export default function App() {
                     />
                   </div>
                   <div className="flex flex-col text-sm font-semibold text-slate-700">
-                    Urutkan
+                    <Label htmlFor="product-sort">Urutkan</Label>
                     <Select value={productSort} onValueChange={setProductSort}>
-                      <SelectTrigger aria-label="Urutkan" className="mt-1.5 w-full font-normal sm:w-56">
+                      <SelectTrigger id="product-sort" aria-label="Urutkan" className="mt-1.5 w-full font-normal sm:w-56">
                         <SelectValue placeholder="Paling banyak direview" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1252,14 +1242,13 @@ export default function App() {
                 <p className="mb-2 text-xs text-slate-500 sm:hidden">
                   Geser tabel ke samping
                 </p>
-                <div
-                  className="overflow-x-auto"
+                <Table
                   tabIndex={0}
                   aria-label="Tabel produk paling banyak direview, geser ke samping di layar kecil"
+                  className="w-full min-w-[640px] text-sm"
                 >
-                  <Table className="w-full min-w-[640px] text-sm">
                     <TableHeader>
-                      <TableRow className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 hover:bg-transparent">
+                      <TableRow>
                         <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-slate-500">#</TableHead>
                         <TableHead className="px-2 py-2 text-xs uppercase tracking-wide text-slate-500">Produk</TableHead>
                         <TableHead className="px-2 py-2 text-right text-xs uppercase tracking-wide text-slate-500">Harga</TableHead>
@@ -1278,7 +1267,7 @@ export default function App() {
                         </TableRow>
                       ) : (
                         productsData.map((r, i) => (
-                          <TableRow key={r.productId} className="border-b border-slate-100 hover:bg-transparent">
+                          <TableRow key={r.productId}>
                             <TableCell className="px-2 py-2">{(productsPage - 1) * 10 + i + 1}</TableCell>
                             <TableCell className="max-w-[280px] px-2 py-2">
                               <span className="line-clamp-2" title={r.productName}>{r.productName}</span>
@@ -1298,7 +1287,7 @@ export default function App() {
                             </TableCell>
                             <TableCell className="px-2 py-2 text-right">
                               {annotationsByProduct[r.productId] && (
-                                <Badge variant="secondary" className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-teal-800">
+                                <Badge variant="secondary" className="mb-1 ml-auto block w-fit text-[11px] font-semibold uppercase tracking-wide text-teal-800">
                                   {annotationsByProduct[r.productId].status.replaceAll("_", " ")}
                                 </Badge>
                               )}
@@ -1316,8 +1305,7 @@ export default function App() {
                         ))
                       )}
                     </TableBody>
-                  </Table>
-                </div>
+                </Table>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
@@ -1369,14 +1357,11 @@ export default function App() {
                             {fmtFull.format(r.count)} ({fmt1(r.share)}%)
                           </span>
                         </div>
-                        <div className="mt-1 h-2 rounded-full bg-slate-100">
-                          <div
-                            className="h-2 rounded-full bg-[#e11d48]"
-                            style={{
-                              width: `${(r.count / badReasons.reasons[0].count) * 100}%`,
-                            }}
-                          />
-                        </div>
+                        <Progress
+                          value={(r.count / badReasons.reasons[0].count) * 100}
+                          aria-label={r.reason}
+                          className="mt-1 h-2 [&>div]:bg-[#e11d48]"
+                        />
                       </li>
                     ))}
                   </ul>
@@ -1426,12 +1411,12 @@ export default function App() {
               <CardContent className="px-5 pb-5 pt-0">
               <div className="mb-3 flex flex-wrap items-end gap-3">
                 <div className="flex flex-col text-sm font-semibold text-slate-700">
-                  Status
+                  <Label htmlFor="annotation-status-filter">Status</Label>
                   <Select
                     value={annotationStatus || "__all"}
                     onValueChange={(v) => { setAnnotationStatus(v === "__all" ? "" : v); setAnnotationPage(1); }}
                   >
-                    <SelectTrigger aria-label="Status" className="mt-1.5 w-full font-normal sm:w-48">
+                    <SelectTrigger id="annotation-status-filter" aria-label="Status" className="mt-1.5 w-full font-normal sm:w-48">
                       <SelectValue placeholder="Semua status" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1448,7 +1433,7 @@ export default function App() {
                     checked={annotationWatchedOnly}
                     onCheckedChange={(checked) => { setAnnotationWatchedOnly(checked === true); setAnnotationPage(1); }}
                   />
-                  <Label htmlFor="annotation-watched-only">Hanya yang dipantau</Label>
+                  <Label htmlFor="annotation-watched-only" className="inline-flex min-h-[44px] cursor-pointer items-center">Hanya yang dipantau</Label>
                 </div>
                 <div className="flex flex-col gap-1.5 text-sm font-semibold text-slate-700">
                   <Label htmlFor="annotation-search">Cari catatan</Label>
@@ -1560,12 +1545,12 @@ export default function App() {
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col text-sm font-semibold text-slate-700">
-              Status tindak lanjut
+              <Label htmlFor="annotation-status">Status tindak lanjut</Label>
               <Select
                 value={annotationForm.status}
                 onValueChange={(v) => setAnnotationForm((f) => ({ ...f, status: v }))}
               >
-                <SelectTrigger aria-label="Status tindak lanjut" className="mt-1 w-full font-normal">
+                <SelectTrigger id="annotation-status" aria-label="Status tindak lanjut" className="mt-1 w-full font-normal">
                   <SelectValue placeholder="Perlu dicek" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1581,7 +1566,7 @@ export default function App() {
                 checked={annotationForm.isWatched}
                 onCheckedChange={(checked) => setAnnotationForm((f) => ({ ...f, isWatched: checked === true }))}
               />
-              <Label htmlFor="annotation-form-watched">
+              <Label htmlFor="annotation-form-watched" className="inline-flex min-h-[44px] cursor-pointer items-center">
                 {annotationForm.targetType === "product" ? "Pantau produk ini" : "Pantau kategori ini"}
               </Label>
             </div>
@@ -1623,32 +1608,25 @@ export default function App() {
         </Dialog>
       )}
       {confirmDialog && (
-        <Dialog
+        <AlertDialog
           open={Boolean(confirmDialog)}
           onOpenChange={(open) => {
             if (!open) setConfirmDialog(null);
           }}
         >
-          <DialogContent className="max-w-md rounded-2xl p-5 shadow-xl">
-            <DialogHeader>
-              <DialogTitle className="text-base font-semibold text-slate-900">{confirmDialog.title}</DialogTitle>
-              <DialogDescription className="text-sm leading-relaxed text-slate-600">
+          <AlertDialogContent className="max-w-md">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{confirmDialog.title}</AlertDialogTitle>
+              <AlertDialogDescription>
                 {confirmDialog.message}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter className="gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                autoFocus
-                onClick={() => setConfirmDialog(null)}
-                className="min-h-[44px] px-4"
-              >
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel autoFocus className="min-h-[44px] px-4">
                 Batal
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
+              </AlertDialogCancel>
+              <AlertDialogAction
+                className="min-h-[44px] px-4"
                 onClick={async () => {
                   const dialog = confirmDialog;
                   setConfirmDialog(null);
@@ -1658,14 +1636,15 @@ export default function App() {
                     setActionMessage("Tindakan gagal. Coba lagi.");
                   }
                 }}
-                className="min-h-[44px] px-4"
               >
                 {confirmDialog.confirmLabel || "Hapus"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
+      <Toaster />
+
       {showBackToTop && (
         <Button
           type="button"

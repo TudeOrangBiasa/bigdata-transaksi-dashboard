@@ -26,11 +26,6 @@ export default [
         sourceType: "module",
       },
     },
-    rules: {
-      // Temuan lama di server tetap terlihat sebagai warning tanpa
-      // mengubah perilaku server hanya demi linter.
-      "no-unused-vars": "warn",
-    },
   },
   {
     files: ["vite.config.js", "eslint.config.js"],

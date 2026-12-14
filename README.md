@@ -141,7 +141,7 @@ flowchart LR
     A["tokopedia_products_with_review.json<br/>5.553 objek produk, 663 MB"] --> B["src/import.js<br/>streaming, dedupe, explode, sentimen"]
     B --> C[("MongoDB<br/>products + reviews")]
     C --> D["src/server.js<br/>Express API agregasi"]
-    D --> E["frontend/src/App.jsx<br/>React + Recharts + Tailwind"]
+    D --> E["frontend/src/App.jsx<br/>React + Recharts + Tailwind + shadcn/ui"]
     E --> F["Owner membaca<br/>kartu, grafik, tabel, catatan"]
 ```
 
@@ -334,6 +334,8 @@ Bukti lain: `scripts/export-summary.js` mengambil jawaban endpoint yang sedang b
 ```text
 bigdata-transaksi-dashboard/
   package.json
+  components.json         (konfigurasi registry shadcn)
+  eslint.config.js        (lint frontend dan server)
   Dockerfile              (image deploy satu container, node:22-alpine)
   .env.example
   .env                  (lokal, tidak wajib ikut)
@@ -347,8 +349,10 @@ bigdata-transaksi-dashboard/
     index.html
     src/
       main.jsx
-      index.css         (Tailwind)
+      index.css         (Tailwind dan token shadcn)
       App.jsx           (fetch API, Recharts, tabel, panel penyebab, catatan owner)
+      components/ui/    (Button, Select, Dialog, AlertDialog, Card, Table, dan komponen shadcn lain)
+      lib/utils.js      (helper cn untuk menggabung kelas)
   dist/                 (hasil npm run build, disajikan server production)
   data/                 (berkas dataset 663 MB, tidak ikut repo)
   scripts/

@@ -1,14 +1,15 @@
+import * as React from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-function Spinner({ className, ...props }) {
-  return (
-    <Loader2
-      aria-hidden="true"
-      className={cn("h-4 w-4 animate-spin", className)}
-      {...props}
-    />
-  );
-}
+const Spinner = React.forwardRef(({ className, ...props }, ref) => (
+  <Loader2
+    ref={ref}
+    aria-hidden="true"
+    className={cn("h-4 w-4 motion-safe:animate-spin", className)}
+    {...props}
+  />
+));
+Spinner.displayName = "Spinner";
 
 export { Spinner };
