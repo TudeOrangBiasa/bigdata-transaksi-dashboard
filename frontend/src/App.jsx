@@ -71,42 +71,42 @@ function prefersReducedMotion() {
 
 function buildInsights(summary, byCategory, trendPoints, topProducts, badReasons) {
   const items = [];
+  const risky = byCategory
+    .filter((c) => c.reviewCount >= 1000)
+    .reduce(
+      (worst, c) => (!worst || c.lowRatingShare > worst.lowRatingShare ? c : worst),
+      null,
+    );
+  if (risky && risky.lowRatingShare > 0) {
+    items.push(
+      "Prioritas kategori: " + risky.label + " (" +
+      fmt1(risky.lowRatingShare) + "% rating rendah). Audit kualitas, kemasan, " +
+      "dan deskripsi sebelum restok.",
+    );
+  }
+  if (badReasons && badReasons.reasons.length > 0) {
+    const r = badReasons.reasons[0];
+    items.push(
+      "Keluhan utama: " + r.reason + " (" + fmtFull.format(r.count) +
+      " review, " + fmt1(r.share) + "% dari rating 1-2). Selesaikan masalah ini lebih dulu.",
+    );
+  }
   if (summary && summary.totalReviews > 0) {
     items.push(
+      "Rasio balasan penjual: " + fmt1(summary.sellerResponseRate) +
+      "%. Prioritaskan membalas review rating 1-2.",
+    );
+    items.push(
       "Dari " + fmtFull.format(summary.totalReviews) + " review, " +
-      fmt1(summary.positiveShare) + "% teks terklasifikasi leksikon bersentimen positif " +
-      "dan hanya " + fmt1(summary.lowRatingShare) + "% review memberi rating 1 sampai 2. " +
-      "Mayoritas pembeli puas, masalah terkonsentrasi pada sebagian kecil review.",
+      fmt1(summary.positiveShare) + "% positif dan " +
+      fmt1(summary.lowRatingShare) + "% rating 1-2.",
     );
   }
   if (byCategory.length > 0) {
     const top = byCategory[0];
     items.push(
-      "Kategori dengan review terbanyak adalah " + top.label + " (" +
-      fmtFull.format(top.reviewCount) + " review, " + fmt1(top.positiveShare) +
-      "% positif). Volume besar seperti ini paling menentukan persepsi publik terhadap toko.",
-    );
-    const risky = byCategory
-      .filter((c) => c.reviewCount >= 1000)
-      .reduce(
-        (worst, c) => (!worst || c.lowRatingShare > worst.lowRatingShare ? c : worst),
-        null,
-      );
-    if (risky && risky.lowRatingShare > 0) {
-      items.push(
-        "Kategori yang perlu perhatian khusus: " + risky.label + " dengan " +
-        fmt1(risky.lowRatingShare) + "% rating rendah. Periksa kualitas, kemasan, " +
-        "dan deskripsi produk di kategori ini sebelum menambah stok.",
-      );
-    }
-  }
-  if (badReasons && badReasons.reasons.length > 0) {
-    const r = badReasons.reasons[0];
-    items.push(
-      "Alasan rating rendah yang paling sering muncul adalah \"" + r.reason +
-      "\" (" + fmtFull.format(r.count) + " review, " + fmt1(r.share) +
-      "% dari review rating 1 sampai 2). Perbaiki penyebab yang satu ini dulu, " +
-      "dampaknya paling besar dibanding alasan lain.",
+      top.label + " paling banyak dibicarakan (" +
+      fmtFull.format(top.reviewCount) + " review, " + fmt1(top.positiveShare) + "% positif).",
     );
   }
   if (trendPoints.length > 1) {
@@ -114,29 +114,21 @@ function buildInsights(summary, byCategory, trendPoints, topProducts, badReasons
       p.reviewCount > best.reviewCount ? p : best,
     );
     items.push(
-      "Periode dengan review terbanyak adalah " + peak.period + " (" +
-      fmtFull.format(peak.reviewCount) + " review, rata-rata rating " +
-      fmt1(peak.avgRating) + "). Lonjakan volume seperti ini biasanya mengikuti " +
-      "promo atau produk viral, pastikan stok dan balasan chat siap saat periode serupa berulang.",
+      "Periode teramai " + peak.period + " (" +
+      fmtFull.format(peak.reviewCount) + " review, rating " +
+      fmt1(peak.avgRating) + "). Siapkan stok dan balasan saat volume naik.",
     );
   }
   if (topProducts.length > 0) {
     const t = topProducts[0];
     items.push(
-      "Produk paling banyak direview: " + t.productName + " (" +
-      fmtFull.format(t.reviewCount) + " review, rata-rata rating " + fmt1(t.avgRating) +
-      "). Produk bervolume tinggi sebaiknya menjadi prioritas pengecekan kualitas berkala.",
-    );
-  }
-  if (summary && summary.totalReviews > 0) {
-    items.push(
-      "Penjual membalas " + fmt1(summary.sellerResponseRate) +
-      "% review. Meningkatkan rasio balasan, terutama pada review rating rendah, " +
-      "biasanya menaikkan kepercayaan pembeli berikutnya.",
+      "Produk teramai: " + t.productName + " (" +
+      fmtFull.format(t.reviewCount) + " review, rating " + fmt1(t.avgRating) + ").",
     );
   }
   return items;
 }
+
 
 export default function App() {
   const [category, setCategory] = useState(() => readInitialFilters().category);
@@ -967,15 +959,17 @@ export default function App() {
               className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-3"
             >
               <article className={cardClass + " lg:col-span-2"}>
-                <h2 className="text-base font-semibold text-slate-800">
-                  Tren review
-                </h2>
-                <p className="mb-2 mt-1 text-sm text-slate-500">
-                  Jumlah review per {granularity === "year" ? "tahun" : "bulan"}.
-                  Garis merah muda adalah review rating rendah di periode yang sama.
-                  Titik jingga menandai volume review tertinggi. Periode
-                  paling akhir terpotong karena dataset adalah snapshot scrape.
-                </p>
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-base font-semibold text-slate-800">
+                    Tren review
+                  </h2>
+                  {peak && (
+                    <p className="text-sm text-slate-700">
+                      <span className="font-semibold">Puncak:</span> {peak.period} (
+                      {fmtFull.format(peak.reviewCount)} review, rating {fmt1(peak.avgRating)})
+                    </p>
+                  )}
+                </div>
                 {trendPoints.length === 0 ? (
                   <p className="py-8 text-sm text-slate-500">
                     Tidak ada data tren untuk filter ini.
@@ -1035,17 +1029,9 @@ export default function App() {
                       </LineChart>
                     </ResponsiveContainer>
                     </div>
-                    {trendPoints.length === 1 && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        Hanya satu periode dalam filter ini, jadi tren digambar sebagai satu titik.
-                      </p>
-                    )}
-                    {peak && (
-                      <p className="mt-1 text-xs text-amber-800">
-                        Puncak {peak.period}: {fmtFull.format(peak.reviewCount)} review,
-                        rata-rata rating {fmt1(peak.avgRating)}.
-                      </p>
-                    )}
+                    <p className="mt-1 text-xs text-slate-500">
+                      Periode terakhir belum penuh.
+                    </p>
                   </>
                 )}
               </article>
@@ -1055,19 +1041,22 @@ export default function App() {
                   Review per kategori
                 </h2>
                 <p className="mb-2 mt-1 text-sm text-slate-500">
-                  Kategori induk dengan review terbanyak dalam filter ini.
+                  {Math.min(8, byCategory.length)} kategori dengan review terbanyak
                 </p>
-                {byCategory.length === 1 && (
-                  <p className="mb-2 text-xs text-slate-500">
-                    Hanya satu kategori yang tersisa dalam filter ini.
-                  </p>
-                )}
                 {byCategory.length === 0 ? (
                   <p className="py-8 text-sm text-slate-500">
                     Tidak ada data kategori untuk filter ini.
                   </p>
                 ) : (
                   <>
+                    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-hidden="true">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-sm bg-[#0f766e]" /> Volume aman
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-sm bg-[#e11d48]" /> Rating rendah tertinggi
+                      </span>
+                    </div>
                     <div role="img" aria-label={`Grafik batang review per kategori. Kategori terbanyak ${byCategory[0] ? byCategory[0].label + " dengan " + fmtFull.format(byCategory[0].reviewCount) + " review" : "tidak tersedia"}.`}>
                     <ResponsiveContainer width="100%" height={230}>
                       <BarChart
@@ -1107,16 +1096,15 @@ export default function App() {
                     <ul className="mt-2 space-y-1 text-xs text-slate-500">
                       {byCategory.slice(0, 4).map((d) => (
                         <li key={d.category} className="flex flex-wrap items-center gap-1">
-                          <span>
-                            {d.label}: rating {fmt1(d.avgRating)}, {fmt1(d.positiveShare)}% positif,{" "}
-                            {fmt1(d.lowRatingShare)}% rating rendah
+                          <span className="tabular-nums">
+                            {d.label} · {fmt1(d.avgRating)} ★ · {fmt1(d.lowRatingShare)}% rendah
                           </span>
                           <button
                             type="button"
                             onClick={() => openAnnotationForm({ targetType: "category", targetKey: d.category, targetLabel: d.label, existing: annotationsByCategory[d.category] })}
                             className="inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
                           >
-                            {annotationsByCategory[d.category] ? "Ubah catatan" : "Catat"}
+                            {annotationsByCategory[d.category] ? "Ubah" : "Catat"}
                           </button>
                         </li>
                       ))}
@@ -1132,16 +1120,11 @@ export default function App() {
             >
               <article className={cardClass + " lg:col-span-2"}>
                 <h2 className="text-base font-semibold text-slate-800">
-                  Produk paling banyak direview
+                  Daftar produk
                 </h2>
-                <p className="mb-3 mt-1 text-sm text-slate-500">
-                  Volume review terbesar dalam filter ini, lengkap dengan
-                  kualitas rating dan sentimen teksnya. Kolom Positif dihitung
-                  dari review berteks yang terklasifikasi sentimen leksikon.
-                </p>
                 <div className="mb-3 flex flex-wrap items-end gap-3">
                   <label className="flex flex-col text-sm font-semibold text-slate-700">
-                    Cari nama produk
+                    Cari produk
                     <input
                       type="search"
                       value={productQuery}
@@ -1161,22 +1144,22 @@ export default function App() {
                       <option value="reviewCount_asc">Paling sedikit direview</option>
                       <option value="avgRating_desc">Rating tertinggi</option>
                       <option value="avgRating_asc">Rating terendah</option>
-                      <option value="lowRatingShare_desc">Rating rendah tertinggi</option>
+                      <option value="lowRatingShare_desc">Keluhan (1-2) tertinggi</option>
                       <option value="positiveShare_desc">Positif tertinggi</option>
                       <option value="priceIdr_asc">Harga terendah</option>
                       <option value="priceIdr_desc">Harga tertinggi</option>
-                      <option value="name_asc">Nama produk A sampai Z</option>
+                      <option value="name_asc">Nama A-Z</option>
                     </select>
                   </label>
                   <a
                     href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}
                     className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
                   >
-                    Unduh halaman ini CSV
+                    Unduh CSV
                   </a>
                 </div>
                 <p className="mb-2 text-xs text-slate-500 sm:hidden">
-                  Geser tabel ke samping untuk melihat harga dan sentimen lengkap.
+                  Geser tabel ke samping
                 </p>
                 <div
                   className="overflow-x-auto"
@@ -1208,7 +1191,9 @@ export default function App() {
                             <td className="px-2 py-2">{(productsPage - 1) * 10 + i + 1}</td>
                             <td className="max-w-[280px] px-2 py-2">
                               <span className="line-clamp-2" title={r.productName}>{r.productName}</span>
-                              <span className="block text-xs text-slate-500">{r.label}</span>
+                              {category === "" && (
+                                <span className="block text-xs text-slate-500">{r.label}</span>
+                              )}
                             </td>
                             <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
                               {fmtPrice(r.priceIdr)}
@@ -1231,7 +1216,7 @@ export default function App() {
                                 onClick={() => openAnnotationForm({ targetType: "product", targetKey: r.productId, targetLabel: r.productName, existing: annotationsByProduct[r.productId] })}
                                 className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
                               >
-                                {annotationsByProduct[r.productId] ? "Ubah catatan" : "Catat"}
+                                {annotationsByProduct[r.productId] ? "Ubah" : "Catat"}
                               </button>
                             </td>
                           </tr>
@@ -1268,8 +1253,7 @@ export default function App() {
                   Penyebab rating rendah
                 </h2>
                 <p className="mb-3 mt-1 text-sm text-slate-500">
-                  Alasan terstruktur dari review rating 1 sampai 2
-                  ({fmtFull.format(badReasons?.totalLowRating || 0)} review).
+                  Keluhan dari {fmtFull.format(badReasons?.totalLowRating || 0)} review rating 1-2
                 </p>
                 {!badReasons || badReasons.reasons.length === 0 ? (
                   <p className="text-sm text-slate-500">
@@ -1297,11 +1281,6 @@ export default function App() {
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-3 text-xs text-slate-500">
-                    Panjang batang relatif terhadap penyebab terbanyak dalam
-                    filter ini. Angka dan persentase tetap dihitung dari seluruh
-                    review rating 1 sampai 2.
-                  </p>
                 </>
               )}
               </article>
@@ -1310,14 +1289,11 @@ export default function App() {
             <section id="catatan-owner" className="mb-4 scroll-mt-20">
               <article className={cardClass}>
                 <h2 className="text-base font-semibold text-slate-800">
-                  Catatan untuk owner
+                  Ringkasan temuan untuk owner
                 </h2>
-                <p className="mb-3 mt-1 text-sm text-slate-500">
-                  Temuan langsung dari angka terfilter di halaman ini.
-                </p>
                 {insights.length === 0 ? (
                   <p className="text-sm text-slate-500">
-                    Belum ada catatan untuk filter ini.
+                    Belum ada temuan untuk filter ini.
                   </p>
                 ) : (
                   <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed">
