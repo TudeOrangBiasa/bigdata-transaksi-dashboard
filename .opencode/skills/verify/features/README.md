@@ -14,7 +14,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Start every recipe from the baseline state unless its preconditions say otherwise.
 - Treat every command as literal. Keep select labels and values unchanged.
-- Change filters through the labeled selects (`Kategori`, `Tahun review`, `Tren per`). Changing a select by setting the DOM value plus dispatching `change` and `input` events is the proven recipe in this stack.
+- Change filters through the labeled shadcn Select dropdowns (`Kategori`, `Tahun review`, `Tren per`). Activate the combobox by its accessible name, take a fresh snapshot, then activate the option by its visible text. Radix renders options in a portal, so option refs only exist while the dropdown is open.
 - After a filter change, wait for the network to settle (about 2 seconds) before reading values.
 - Restore the unfiltered state after a mutation recipe. Do not remove proof artifacts during cleanup.
 
