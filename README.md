@@ -232,6 +232,14 @@ Jumlah review per bulan secara bawaan, atau per tahun bila `granularity=year`, l
 
 Produk dengan jumlah review unik terbanyak, `limit` dibatasi 1 sampai 50. Tiap baris berisi nama produk, kategori, harga snapshot, jumlah review, rata-rata rating, persentase positif, dan persentase rating rendah.
 
+### GET /api/products
+
+Daftar produk teragregasi dengan pencarian nama produk `q` maksimal 80 karakter yang di-escape di server, filter `category` dan `year` yang sama seperti endpoint lain, sort allowlist (`reviewCount_desc`, `reviewCount_asc`, `avgRating_desc`, `avgRating_asc`, `lowRatingShare_desc`, `positiveShare_desc`, `priceIdr_asc`, `priceIdr_desc`, `name_asc`), serta pagination `page` mulai 1 dan `pageSize` 1 sampai 100. Semua sort diakhiri pemecah seri `productId` menaik sehingga urutan stabil antar request. Responsnya envelope `{ data, total, page, pageSize, totalPages }` dengan baris yang bentuknya sama seperti `/api/top-products`. Parameter di luar aturan dibalas 400 dengan objek `{ error, fields }`.
+
+### GET /api/products/export.csv
+
+Ekspor CSV satu halaman produk dengan parameter yang sama persis seperti `/api/products`, mengikuti pola Tugas Pertama bahwa berkas selalu cocok dengan halaman yang sedang ditampilkan. Header kolom adalah `productId,productName,category,label,priceIdr,reviewCount,avgRating,positiveShare,lowRatingShare`. Nilai teks yang mengandung koma, tanda kutip, atau baris baru dikutip sesuai aturan CSV. Unduhan memakai header `Content-Disposition: attachment`.
+
 ### GET /api/bad-reasons
 
 Penyebab rating rendah yang paling sering muncul dari field `badReasons` pada review rating 1 sampai 2, beserta pangsa terhadap seluruh review rating rendah dalam filter yang sama. Backend mengurai alasan gabungan seperti "Kualitas barang bermasalah, Kemasan tidak aman" menjadi dua alasan terpisah saat import.
