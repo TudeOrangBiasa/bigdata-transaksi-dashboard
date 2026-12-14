@@ -45,3 +45,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Panel penyebab rating rendah](./panel-penyebab.md) covers the structured bad-reason panel and its API agreement.
 - [Tabel produk teratas](./tabel-produk.md) covers the top-products table order, values, and price formatting.
 - [Navigasi bagian dan reset filter](./navigasi-dan-reset.md) covers the sticky section navigation, active-section marker, back-to-top button, filter reset and chips, and filter state in the URL.
+- [Daftar produk dengan search dan pagination](./daftar-produk.md) covers the paginated products endpoint, its allowlisted sorting, fail-closed validation, and same-page CSV export.

@@ -8,6 +8,8 @@
 //   GET /api/by-category?year=
 //   GET /api/trend?category=&year=&granularity=month|year
 //   GET /api/top-products?category=&year=&limit=10
+//   GET /api/products?q=&category=&year=&sort=&page=&pageSize=
+//   GET /api/products/export.csv?q=&category=&year=&sort=&page=&pageSize=
 //   GET /api/bad-reasons?category=&year=
 //
 // Filter category adalah slug kategori induk, year adalah tahun
@@ -85,6 +87,133 @@ async function aggregate(collection, pipeline) {
 }
 
 const round2 = (n) => Math.round(n * 100) / 100;
+
+const PRODUCT_SORTS = {
+  reviewCount_desc: { reviewCount: -1, _id: 1 },
+  reviewCount_asc: { reviewCount: 1, _id: 1 },
+  avgRating_desc: { avgRating: -1, _id: 1 },
+  avgRating_asc: { avgRating: 1, _id: 1 },
+  lowRatingShare_desc: { lowRatingShare: -1, _id: 1 },
+  positiveShare_desc: { positiveShare: -1, _id: 1 },
+  priceIdr_asc: { priceIdr: 1, _id: 1 },
+  priceIdr_desc: { priceIdr: -1, _id: 1 },
+  name_asc: { productName: 1, _id: 1 },
+};
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Parameter daftar produk divalidasi ketat dan gagal tertutup. Nilai di luar
+// allowlist dibalas 400, tidak pernah template regex mentah ke MongoDB.
+function parseProductListParams(query) {
+  const fields = {};
+  const q = typeof query.q === "string" ? query.q.trim() : "";
+  if (q.length > 80) fields.q = "q maksimal 80 karakter";
+  const category = typeof query.category === "string" ? query.category.trim() : "";
+  if (category && !/^[a-z0-9_]+$/.test(category)) {
+    fields.category = "category harus slug huruf kecil, angka, atau garis bawah";
+  }
+  const year = typeof query.year === "string" ? query.year.trim() : "";
+  if (year && !/^\d{4}$/.test(year)) fields.year = "year harus empat digit";
+  const sort =
+    typeof query.sort === "string" && query.sort ? query.sort : "reviewCount_desc";
+  if (!(sort in PRODUCT_SORTS)) fields.sort = "sort tidak dikenal";
+  let page = 1;
+  let pageSize = 10;
+  if (query.page !== undefined) {
+    if (!/^\d+$/.test(String(query.page)) || Number(query.page) < 1) {
+      fields.page = "page minimal 1";
+    } else {
+      page = Number(query.page);
+    }
+  }
+  if (query.pageSize !== undefined) {
+    const n = Number(query.pageSize);
+    if (!/^\d+$/.test(String(query.pageSize)) || n < 1 || n > 100) {
+      fields.pageSize = "pageSize antara 1 sampai 100";
+    } else {
+      pageSize = n;
+    }
+  }
+  return {
+    fields,
+    params: { q: escapeRegExp(q), category, year, sort, page, pageSize },
+  };
+}
+
+function productGroupStage() {
+  return {
+    $group: {
+      _id: "$productId",
+      productName: { $first: "$productName" },
+      category: { $first: "$category" },
+      priceIdr: { $first: "$priceIdr" },
+      reviewCount: { $sum: 1 },
+      withText: {
+        $sum: {
+          $cond: [
+            { $in: ["$sentimentLabel", ["positif", "negatif", "campuran"]] },
+            1,
+            0,
+          ],
+        },
+      },
+      positive: {
+        $sum: { $cond: [{ $eq: ["$sentimentLabel", "positif"] }, 1, 0] },
+      },
+      lowRating: { $sum: { $cond: [{ $lte: ["$rating", 2] }, 1, 0] } },
+      ratingSum: { $sum: "$rating" },
+    },
+  };
+}
+
+function productComputedStage() {
+  return {
+    $addFields: {
+      avgRating: {
+        $cond: [
+          { $gt: ["$reviewCount", 0] },
+          { $divide: ["$ratingSum", "$reviewCount"] },
+          0,
+        ],
+      },
+      positiveShare: {
+        $cond: [
+          { $gt: ["$withText", 0] },
+          { $multiply: [{ $divide: ["$positive", "$withText"] }, 100] },
+          0,
+        ],
+      },
+      lowRatingShare: {
+        $cond: [
+          { $gt: ["$reviewCount", 0] },
+          { $multiply: [{ $divide: ["$lowRating", "$reviewCount"] }, 100] },
+          0,
+        ],
+      },
+    },
+  };
+}
+
+function mapProductRow(r) {
+  return {
+    productId: r._id,
+    productName: r.productName,
+    category: r.category,
+    label: categoryLabel(r.category),
+    priceIdr: r.priceIdr,
+    reviewCount: r.reviewCount,
+    avgRating: round2(r.avgRating || 0),
+    positiveShare: round2(r.positiveShare || 0),
+    lowRatingShare: round2(r.lowRatingShare || 0),
+  };
+}
+
+function csvCell(value) {
+  const text = value === null || value === undefined ? "" : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
 
 app.get("/api/health", async (_req, res) => {
   try {
@@ -364,6 +493,95 @@ app.get("/api/top-products", async (req, res) => {
     );
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/products", async (req, res) => {
+  try {
+    const { fields, params } = parseProductListParams(req.query);
+    if (Object.keys(fields).length > 0) {
+      return res.status(400).json({ error: "Parameter tidak valid", fields });
+    }
+    const match = buildReviewMatch(params);
+    const stages = [
+      { $match: match },
+      productGroupStage(),
+      productComputedStage(),
+    ];
+    if (params.q) {
+      stages.push({ $match: { productName: { $regex: params.q, $options: "i" } } });
+    }
+    stages.push(
+      { $sort: PRODUCT_SORTS[params.sort] },
+      {
+        $facet: {
+          rows: [
+            { $skip: (params.page - 1) * params.pageSize },
+            { $limit: params.pageSize },
+          ],
+          totalCount: [{ $count: "n" }],
+        },
+      },
+    );
+    const [facet] = await aggregate(REVIEWS_COLLECTION, stages);
+    const total = facet.totalCount[0]?.n || 0;
+    return res.json({
+      data: facet.rows.map(mapProductRow),
+      total,
+      page: params.page,
+      pageSize: params.pageSize,
+      totalPages: total > 0 ? Math.ceil(total / params.pageSize) : 0,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/products/export.csv", async (req, res) => {
+  try {
+    const { fields, params } = parseProductListParams(req.query);
+    if (Object.keys(fields).length > 0) {
+      return res.status(400).json({ error: "Parameter tidak valid", fields });
+    }
+    const match = buildReviewMatch(params);
+    const stages = [
+      { $match: match },
+      productGroupStage(),
+      productComputedStage(),
+    ];
+    if (params.q) {
+      stages.push({ $match: { productName: { $regex: params.q, $options: "i" } } });
+    }
+    stages.push(
+      { $sort: PRODUCT_SORTS[params.sort] },
+      { $skip: (params.page - 1) * params.pageSize },
+      { $limit: params.pageSize },
+    );
+    const rows = await aggregate(REVIEWS_COLLECTION, stages);
+    const header = [
+      "productId",
+      "productName",
+      "category",
+      "label",
+      "priceIdr",
+      "reviewCount",
+      "avgRating",
+      "positiveShare",
+      "lowRatingShare",
+    ];
+    const lines = rows.map((r) => {
+      const row = mapProductRow(r);
+      return header.map((h) => csvCell(row[h])).join(",");
+    });
+    const body = [header.join(","), ...lines].join("\n") + "\n";
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="products-page-${params.page}.csv"`,
+    );
+    return res.status(200).send(body);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
   }
 });
 
