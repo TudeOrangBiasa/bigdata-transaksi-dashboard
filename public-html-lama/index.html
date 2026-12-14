@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard Transaksi Big Data</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Dashboard Transaksi</h1>
+    <p class="subtitle">Platform pendukung keputusan bisnis owner berbasis MongoDB, data transaksi modul Big Data.</p>
+  </div>
+  <div id="datasetInfo" class="dataset-badge">Memuat info dataset...</div>
+</header>
+
+<section class="filters card">
+  <label>Kategori
+    <select id="categoryFilter">
+      <option value="">Semua kategori</option>
+      <option value="Clothing">Clothing</option>
+      <option value="Electronics">Electronics</option>
+      <option value="Entertainment">Entertainment</option>
+      <option value="Food">Food</option>
+    </select>
+  </label>
+  <label>Tahun
+    <select id="yearFilter">
+      <option value="">Semua tahun</option>
+      <option value="2020">2020</option>
+      <option value="2021">2021</option>
+      <option value="2022">2022</option>
+      <option value="2023">2023</option>
+    </select>
+  </label>
+  <label>Tren per
+    <select id="granularityFilter">
+      <option value="month" selected>Per bulan</option>
+      <option value="year">Per tahun</option>
+    </select>
+  </label>
+  <span id="filterNote" class="filter-note">Filter berlaku untuk semua kartu, grafik, dan tabel.</span>
+</section>
+
+<p id="errorBox" class="error-box" hidden></p>
+<p id="loadingNote" class="loading-note">Memuat agregasi dari MongoDB...</p>
+
+<main id="dashboardBody" hidden>
+  <section class="kpi-grid">
+    <article class="card kpi">
+      <h2>Total pendapatan</h2>
+      <p class="kpi-value" id="kpiRevenue">-</p>
+      <p class="kpi-note">Jumlah amount seluruh transaksi terfilter</p>
+    </article>
+    <article class="card kpi">
+      <h2>Jumlah transaksi</h2>
+      <p class="kpi-value" id="kpiCount">-</p>
+      <p class="kpi-note">Dokumen transaksi yang masuk hitungan</p>
+    </article>
+    <article class="card kpi">
+      <h2>Rata-rata per transaksi</h2>
+      <p class="kpi-value" id="kpiAvg">-</p>
+      <p class="kpi-note">Total pendapatan dibagi jumlah transaksi</p>
+    </article>
+    <article class="card kpi">
+      <h2>Pelanggan unik</h2>
+      <p class="kpi-value" id="kpiCustomers">-</p>
+      <p class="kpi-note">customer_id berbeda dalam data terfilter</p>
+    </article>
+  </section>
+
+  <section class="chart-grid">
+    <article class="card chart-card">
+      <h2>Tren pendapatan</h2>
+      <p class="chart-desc" id="trendDesc">Pendapatan per periode dari agregasi MongoDB.</p>
+      <div id="trendChart"></div>
+    </article>
+    <article class="card chart-card">
+      <h2>Pendapatan per kategori</h2>
+      <p class="chart-desc">Total amount per kategori, diurutkan terbesar.</p>
+      <div id="categoryChart"></div>
+    </article>
+  </section>
+
+  <section class="bottom-grid">
+    <article class="card">
+      <h2>Pelanggan teratas</h2>
+      <p class="chart-desc">Berdasarkan total belanja dalam data terfilter.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Pelanggan</th>
+              <th>Transaksi</th>
+              <th>Total belanja</th>
+              <th>Rata-rata</th>
+            </tr>
+          </thead>
+          <tbody id="topCustomersBody"></tbody>
+        </table>
+      </div>
+    </article>
+    <article class="card">
+      <h2>Catatan untuk owner</h2>
+      <p class="chart-desc">Temuan langsung dari angka terfilter di halaman ini.</p>
+      <ul id="insightList" class="insight-list"></ul>
+    </article>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>Sumber: koleksi MongoDB <code>bigdata_transaksi.transactions</code>. Semua angka dihitung server lewat aggregation pipeline, bukan di browser.</p>
+  <p>Dataset tidak mencantumkan satuan mata uang, nilai ditampilkan apa adanya dari field <code>amount</code> sumber.</p>
+  <p>Endpoint: <code>GET /api/summary</code>, <code>GET /api/by-category</code>, <code>GET /api/trend</code>, <code>GET /api/top-customers</code>, <code>GET /api/health</code>.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
