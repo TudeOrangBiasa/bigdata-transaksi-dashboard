@@ -13,10 +13,8 @@ import {
   YAxis,
 } from "recharts";
 
-const BAR_COLORS = [
-  "#0f766e", "#2563eb", "#b45309", "#be185d",
-  "#6d28d9", "#0369a1", "#15803d", "#c2410c",
-];
+const BAR_DEFAULT = "#0f766e";
+const BAR_RISK = "#e11d48";
 
 const fmtFull = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 const fmt1 = (v) =>
@@ -282,6 +280,12 @@ export default function App() {
     summary, byCategory, trendPoints, topProducts, badReasons,
   );
   const isEmpty = summary !== null && summary.totalReviews === 0;
+  const riskyCategory = byCategory
+    .filter((c) => c.reviewCount >= 1000)
+    .reduce(
+      (worst, c) => (!worst || c.lowRatingShare > worst.lowRatingShare ? c : worst),
+      null,
+    );
 
   const healthText = health
     ? "Dataset Tokopedia berisi " + fmtFull.format(health.products) +
@@ -389,7 +393,7 @@ export default function App() {
               produk dan menemukan masalah yang perlu diperbaiki lebih dulu.
             </p>
           </div>
-          <div className="max-w-sm rounded-xl bg-teal-700 px-4 py-3 text-sm leading-relaxed text-white">
+          <div className="max-w-sm rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm leading-relaxed text-teal-900">
             {healthText}
           </div>
         </header>
@@ -526,10 +530,10 @@ export default function App() {
               className="mb-4 grid scroll-mt-20 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
             >
               <article className={cardClass}>
-                <h2 className="text-sm font-semibold text-slate-700">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Total review
                 </h2>
-                <p className="mt-2 break-words text-2xl font-bold">
+                <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
                   {fmtFull.format(summary.totalReviews)}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
@@ -538,35 +542,37 @@ export default function App() {
                 </p>
               </article>
               <article className={cardClass}>
-                <h2 className="text-sm font-semibold text-slate-700">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Rata-rata rating
                 </h2>
-                <p className="mt-2 break-words text-2xl font-bold">
+                <p className="mt-2 break-words text-[28px] font-bold tabular-nums">
                   {fmt1(summary.avgRating)}
                   <span className="text-base font-semibold text-slate-500"> / 5</span>
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {fmtFull.format(summary.reviewsWithText)} review punya teks
-                  yang bisa dinilai sentimennya
+                  Dihitung dari seluruh {fmtFull.format(summary.totalReviews)}{" "}
+                  review dalam filter ini, termasuk yang tanpa teks.
                 </p>
               </article>
               <article className={cardClass}>
-                <h2 className="text-sm font-semibold text-slate-700">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Review positif
                 </h2>
-                <p className="mt-2 break-words text-2xl font-bold">
+                <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-teal-800">
                   {fmt1(summary.positiveShare)}%
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   Dari {fmtFull.format(summary.sentimentClassified || 0)} review
-                  terklasifikasi leksikon, skor rata-rata {fmt1(summary.avgSentimentScore)}
+                  terklasifikasi leksikon. Skor rata-rata{" "}
+                  {fmt1(summary.avgSentimentScore)} adalah selisih hit kata
+                  positif dan negatif per review, bukan skala 0 sampai 5.
                 </p>
               </article>
               <article className={cardClass}>
-                <h2 className="text-sm font-semibold text-slate-700">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Rating rendah (1-2)
                 </h2>
-                <p className="mt-2 break-words text-2xl font-bold">
+                <p className="mt-2 break-words text-[28px] font-bold tabular-nums text-rose-700">
                   {fmtFull.format(summary.lowRatingReviews)}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
@@ -680,8 +686,15 @@ export default function App() {
                           radius={[0, 6, 6, 0]}
                           isAnimationActive={false}
                         >
-                          {byCategory.slice(0, 8).map((d, i) => (
-                            <Cell key={d.category} fill={BAR_COLORS[i % BAR_COLORS.length]} />
+                          {byCategory.slice(0, 8).map((d) => (
+                            <Cell
+                              key={d.category}
+                              fill={
+                                riskyCategory && d.category === riskyCategory.category
+                                  ? BAR_RISK
+                                  : BAR_DEFAULT
+                              }
+                            />
                           ))}
                         </Bar>
                       </BarChart>
@@ -709,7 +722,8 @@ export default function App() {
                 </h2>
                 <p className="mb-3 mt-1 text-sm text-slate-500">
                   Volume review terbesar dalam filter ini, lengkap dengan
-                  kualitas rating dan sentimen teksnya.
+                  kualitas rating dan sentimen teksnya. Kolom Positif dihitung
+                  dari review berteks yang terklasifikasi sentimen leksikon.
                 </p>
                 <p className="mb-2 text-xs text-slate-500 sm:hidden">
                   Geser tabel ke samping untuk melihat harga dan sentimen lengkap.
@@ -742,17 +756,17 @@ export default function App() {
                           <tr key={r.productId} className="border-b border-slate-100">
                             <td className="px-2 py-2">{i + 1}</td>
                             <td className="max-w-[280px] px-2 py-2">
-                              <span className="line-clamp-2">{r.productName}</span>
+                              <span className="line-clamp-2" title={r.productName}>{r.productName}</span>
                               <span className="block text-xs text-slate-500">{r.label}</span>
                             </td>
-                            <td className="whitespace-nowrap px-2 py-2 text-right">
+                            <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
                               {fmtPrice(r.priceIdr)}
                             </td>
-                            <td className="px-2 py-2 text-right">
+                            <td className="px-2 py-2 text-right tabular-nums">
                               {fmtFull.format(r.reviewCount)}
                             </td>
-                            <td className="px-2 py-2 text-right">{fmt1(r.avgRating)}</td>
-                            <td className="px-2 py-2 text-right">
+                            <td className="px-2 py-2 text-right tabular-nums">{fmt1(r.avgRating)}</td>
+                            <td className="px-2 py-2 text-right tabular-nums">
                               {fmt1(r.positiveShare)}%
                             </td>
                           </tr>
@@ -776,6 +790,7 @@ export default function App() {
                     Tidak ada alasan rating rendah untuk filter ini.
                   </p>
                 ) : (
+                  <>
                   <ul className="space-y-3">
                     {badReasons.reasons.slice(0, 6).map((r) => (
                       <li key={r.reason}>
@@ -787,14 +802,22 @@ export default function App() {
                         </div>
                         <div className="mt-1 h-2 rounded-full bg-slate-100">
                           <div
-                            className="h-2 rounded-full bg-rose-500"
-                            style={{ width: `${Math.max(r.share, 2)}%` }}
+                            className="h-2 rounded-full bg-[#e11d48]"
+                            style={{
+                              width: `${(r.count / badReasons.reasons[0].count) * 100}%`,
+                            }}
                           />
                         </div>
                       </li>
                     ))}
                   </ul>
-                )}
+                  <p className="mt-3 text-xs text-slate-500">
+                    Panjang batang relatif terhadap penyebab terbanyak dalam
+                    filter ini. Angka dan persentase tetap dihitung dari seluruh
+                    review rating 1 sampai 2.
+                  </p>
+                </>
+              )}
               </article>
             </section>
 
@@ -830,7 +853,7 @@ export default function App() {
 
         <footer
           id="sumber-data"
-          className="scroll-mt-20 pb-8 pt-2 text-sm leading-relaxed text-slate-500"
+          className="scroll-mt-20 border-t border-slate-200 pb-24 pt-4 text-sm leading-relaxed text-slate-600"
         >
           <p>
             Sumber: dataset Kaggle <code>musabiam/tokopedia-product-and-review-dataset</code>{" "}
@@ -843,7 +866,7 @@ export default function App() {
             rule di server saat import. Review tanpa teks tidak diberi label
             sentimen dan dikeluarkan dari denominator persentase positif.
           </p>
-          <p className="mt-1">
+          <p className="mt-1 break-words text-xs">
             Endpoint: <code>GET /api/summary</code>,{" "}
             <code>GET /api/by-category</code>, <code>GET /api/trend</code>,{" "}
             <code>GET /api/top-products</code>, <code>GET /api/bad-reasons</code>,{" "}
