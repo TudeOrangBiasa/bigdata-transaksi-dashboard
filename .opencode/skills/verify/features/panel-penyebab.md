@@ -21,7 +21,7 @@ Preconditions:
 - Unfiltered view loaded. Baseline: `totalLowRating` 28357, top reason `Kualitas barang bermasalah`.
 
 - **Read the unfiltered panel.** The first row reads `Kualitas barang bermasalah` with count 6.469 and share 22,8%. Run `curl -s "http://localhost:4020/api/bad-reasons"` and confirm `reasons[0].count` is 6469 and `totalLowRating` is 28357.
-- **Check bar proportions.** Each row bar width percent equals its share value (with a 2% minimum so tiny bars stay visible). The top bar must be the longest.
+- **Check bar proportions.** Each row bar width is its count divided by the top reason count in the same filtered list, so the top bar fills the track at 100% and lower bars descend proportionally with no minimum-width distortion. The caption under the list states this relative scaling while the numbers and shares still divide by the filtered low-rating total.
 - **Filter by category.** Set `Kategori` to `elektronik`, wait, and run `curl -s "http://localhost:4020/api/bad-reasons?category=elektronik"`. Panel rows, counts, and shares match the response, and shares now divide by the Elektronik-only `totalLowRating`, so they rise compared with the unfiltered view.
 - **Clear the filter.** Reset `Kategori` to `Semua kategori` and confirm the baseline values return.
 - **Proof.** Screenshot the unfiltered panel to `artifacts/verify/panel-penyebab/penyebab.png` and save the unfiltered API response to `artifacts/verify/panel-penyebab/bad-reasons.json`.
