@@ -32,7 +32,7 @@ Hasil akhirnya adalah dashboard satu halaman untuk membaca kesehatan produk dan 
 | Sentimen teks | Leksikon rule-based (`src/sentiment.js`) | Memberi skor dan label positif, negatif, atau campuran dari kata positif dan negatif review Bahasa Indonesia, dengan penanganan negasi |
 | API server | Node.js + Express | Menyediakan tujuh endpoint agregasi dan menyajikan build frontend dalam satu proses |
 | Frontend | React + Vite | Menampilkan filter dinamis, kartu ringkasan, dan tabel produk teratas |
-| Komponen UI | shadcn/ui dengan Radix Select dan ikon Lucide | Dropdown filter, urutan tabel, dan status dengan perilaku keyboard dan portal yang aksesibel |
+| Komponen UI | shadcn/ui SDK di atas Radix (Select, Dialog, Checkbox, Label, Slot, Separator) dengan ikon Lucide | Seluruh elemen interaktif dan penampil terstruktur dashboard: Button, Input, Textarea, Card, Table, Badge, Alert, Skeleton, dan Spinner, dengan perilaku keyboard, fokus, dan portal yang aksesibel |
 | Grafik | Recharts | Menggambar grafik garis tren review dan grafik batang review per kategori |
 | Tampilan | Tailwind CSS | Tata letak dashboard yang responsif |
 | Deploy | Docker | Satu image berisi API, build frontend, dan static server agar mudah dijalankan di server mana pun |
@@ -368,6 +368,7 @@ Kontribusi dibuka untuk perbaikan project ini dalam cakupan tugas yang sama:
 4. Perubahan importer, leksikon, atau pipeline wajib disertai pemeriksaan silang: jalankan `scripts/verifikasi-python.py` terhadap berkas sumber dan `scripts/validasi-sentimen.js` terhadap database, lalu pastikan keduanya cocok dengan jawaban API.
 5. Dataset tidak ikut repo karena ukurannya. Jangan commit berkas di folder `data/`, berkas `.env`, atau hasil build `dist/`.
 6. Jangan pernah memasukkan informasi pribadi ke README, kode, atau commit: tanpa nama orang, NIM, alamat absolut mesin lokal, dan kredensial nyata. README repo ini fokus pada produknya: tujuan, konteks masalah dan solusi, cara install, cara kerja, dan cara berkontribusi.
+7. Komponen UI dashboard wajib memakai fondasi shadcn/ui SDK dari registry (`frontend/src/components/ui/`). Komponen custom hanya boleh berupa penyesuaian `className` tipis (misalnya lebar, tinggi sentuh minimum 44px, atau `tabular-nums`) di atas komponen shadcn, dan bila padanan shadcn sudah ada maka padanan itulah yang wajib dipakai, bukan elemen HTML polos yang distyling sendiri atau primitif UI baru. Sebelum mengirim pull request, `npm run lint` dan `npm run build` wajib lolos.
 
 ## Keterbatasan
 
