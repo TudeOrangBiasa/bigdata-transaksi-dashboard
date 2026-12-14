@@ -36,8 +36,8 @@ const fmtPrice = (v) =>
 // jadi fetch tetap benar saat aplikasi disajikan di bawah subpath.
 const API_BASE = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
 
-async function fetchJson(url) {
-  const res = await fetch(API_BASE + url.replace(/^\/+/, ""));
+async function fetchJson(url, options) {
+  const res = await fetch(API_BASE + url.replace(/^\/+/, ""), options);
   if (!res.ok) throw new Error(url + " menjawab status " + res.status);
   return res.json();
 }
@@ -49,6 +49,7 @@ const SECTIONS = [
   { id: "tren-kategori", label: "Tren & Kategori" },
   { id: "produk-penyebab", label: "Produk & Penyebab" },
   { id: "catatan-owner", label: "Catatan Owner" },
+  { id: "catatan-pengguna", label: "Catatan Saya" },
   { id: "sumber-data", label: "Sumber Data" },
 ];
 
@@ -158,6 +159,29 @@ export default function App() {
   const [reloadTick, setReloadTick] = useState(0);
   const [activeSectionId, setActiveSectionId] = useState(SECTIONS[0].id);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
+  const [debouncedProductQuery, setDebouncedProductQuery] = useState("");
+  const [productSort, setProductSort] = useState("reviewCount_desc");
+  const [productsPage, setProductsPage] = useState(1);
+  const [productsData, setProductsData] = useState([]);
+  const [productsTotal, setProductsTotal] = useState(0);
+  const [productsTotalPages, setProductsTotalPages] = useState(0);
+  const [savedPresets, setSavedPresets] = useState([]);
+  const [presetName, setPresetName] = useState("");
+  const [showPresetForm, setShowPresetForm] = useState(false);
+  const [presetError, setPresetError] = useState("");
+  const [annotationsByProduct, setAnnotationsByProduct] = useState({});
+  const [annotationsByCategory, setAnnotationsByCategory] = useState({});
+  const [annotationForm, setAnnotationForm] = useState(null);
+  const [annotationPanel, setAnnotationPanel] = useState([]);
+  const [annotationTotal, setAnnotationTotal] = useState(0);
+  const [annotationPage, setAnnotationPage] = useState(1);
+  const [annotationStatus, setAnnotationStatus] = useState("");
+  const [annotationWatchedOnly, setAnnotationWatchedOnly] = useState(false);
+  const [annotationQuery, setAnnotationQuery] = useState("");
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [actionMessage, setActionMessage] = useState("");
+  const [annotationRefreshTick, setAnnotationRefreshTick] = useState(0);
 
   useEffect(() => {
     fetchJson("/api/health")
@@ -206,6 +230,284 @@ export default function App() {
       cancelled = true;
     };
   }, [category, year, granularity, reloadTick]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedProductQuery(productQuery.trim());
+      setProductsPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [productQuery]);
+
+  useEffect(() => {
+    setProductsPage(1);
+  }, [category, year, productSort]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams();
+    if (debouncedProductQuery) params.set("q", debouncedProductQuery);
+    if (category) params.set("category", category);
+    if (year) params.set("year", year);
+    params.set("sort", productSort);
+    params.set("page", String(productsPage));
+    params.set("pageSize", "10");
+    fetchJson("/api/products?" + params.toString())
+      .then((r) => {
+        if (cancelled) return;
+        setProductsData(r.data || []);
+        setProductsTotal(r.total || 0);
+        setProductsTotalPages(r.totalPages || 0);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setProductsData([]);
+          setProductsTotal(0);
+          setProductsTotalPages(0);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [category, year, debouncedProductQuery, productSort, productsPage]);
+
+  async function reloadPresets() {
+    try {
+      const r = await fetchJson("/api/saved-filters?pageSize=50");
+      setSavedPresets(r.data || []);
+    } catch {
+      setSavedPresets([]);
+    }
+  }
+
+  useEffect(() => {
+    reloadPresets();
+  }, []);
+
+  useEffect(() => {
+    const ids = productsData.map((r) => r.productId);
+    if (ids.length === 0) {
+      setAnnotationsByProduct({});
+      return undefined;
+    }
+    let cancelled = false;
+    fetchJson(
+      "/api/annotations?targetType=product&targetKeys=" + ids.join(",") + "&pageSize=100",
+    )
+      .then((r) => {
+        if (cancelled) return;
+        const m = {};
+        for (const a of r.data || []) m[a.targetKey] = a;
+        setAnnotationsByProduct(m);
+      })
+      .catch(() => {
+        if (!cancelled) setAnnotationsByProduct({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [productsData, annotationRefreshTick]);
+
+  useEffect(() => {
+    const slugs = byCategory.slice(0, 4).map((c) => c.category);
+    if (slugs.length === 0) {
+      setAnnotationsByCategory({});
+      return undefined;
+    }
+    let cancelled = false;
+    fetchJson(
+      "/api/annotations?targetType=category&targetKeys=" + slugs.join(",") + "&pageSize=100",
+    )
+      .then((r) => {
+        if (cancelled) return;
+        const m = {};
+        for (const a of r.data || []) m[a.targetKey] = a;
+        setAnnotationsByCategory(m);
+      })
+      .catch(() => {
+        if (!cancelled) setAnnotationsByCategory({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [byCategory, annotationRefreshTick]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      const params = new URLSearchParams();
+      if (annotationStatus) params.set("status", annotationStatus);
+      if (annotationWatchedOnly) params.set("isWatched", "true");
+      if (annotationQuery.trim()) params.set("q", annotationQuery.trim());
+      params.set("page", String(annotationPage));
+      params.set("pageSize", "10");
+      fetchJson("/api/annotations?" + params.toString())
+        .then((r) => {
+          if (cancelled) return;
+          setAnnotationPanel(r.data || []);
+          setAnnotationTotal(r.total || 0);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setAnnotationPanel([]);
+            setAnnotationTotal(0);
+          }
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [annotationStatus, annotationWatchedOnly, annotationQuery, annotationPage, annotationRefreshTick]);
+
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key === "Escape") {
+        setConfirmDialog(null);
+        setAnnotationForm(null);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function applyPreset(preset) {
+    setCategory(preset.filters?.category || "");
+    setYear(preset.filters?.year || "");
+    setGranularity(preset.filters?.granularity === "year" ? "year" : "month");
+    if (preset.filters?.sort) setProductSort(preset.filters.sort);
+    setActionMessage("Preset " + preset.name + " diterapkan.");
+  }
+
+  async function savePreset() {
+    setPresetError("");
+    try {
+      await fetchJson("/api/saved-filters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: presetName,
+          filters: { category, year, granularity, sort: productSort },
+        }),
+      });
+      setPresetName("");
+      setShowPresetForm(false);
+      setActionMessage("Preset tampilan tersimpan.");
+      reloadPresets();
+    } catch (err) {
+      setPresetError(
+        String(err.message).includes("409")
+          ? "Nama preset sudah dipakai. Pilih nama lain."
+          : "Preset gagal disimpan. Periksa nama dan coba lagi.",
+      );
+    }
+  }
+
+  function askDeletePreset(preset) {
+    setConfirmDialog({
+      title: "Hapus preset",
+      message: 'Hapus preset "' + preset.name + '"? Tindakan ini tidak bisa dibatalkan.',
+      confirmLabel: "Hapus preset",
+      onConfirm: async () => {
+        await fetchJson("/api/saved-filters/" + preset._id, { method: "DELETE" });
+        setActionMessage("Preset " + preset.name + " dihapus.");
+        reloadPresets();
+      },
+    });
+  }
+
+  function openAnnotationForm({ targetType, targetKey, targetLabel, existing }) {
+    setAnnotationForm({
+      targetType,
+      targetKey,
+      targetLabel,
+      mode: existing ? "edit" : "create",
+      id: existing?._id || null,
+      status: existing?.status || "perlu_dicek",
+      isWatched: existing?.isWatched || false,
+      note: existing?.note || "",
+      error: "",
+    });
+  }
+
+  function annotationLabelFor(ann) {
+    if (ann.targetType === "category") return categoryLabelOf(ann.targetKey);
+    const row = productsData.find((r) => r.productId === ann.targetKey);
+    return row ? row.productName : "Produk " + ann.targetKey;
+  }
+
+  function categoryLabelOf(slug) {
+    const found = filters.categories.find((c) => c.slug === slug);
+    return found ? found.label : slug;
+  }
+
+  async function submitAnnotation() {
+    if (!annotationForm) return;
+    const payload = {
+      status: annotationForm.status,
+      isWatched: annotationForm.isWatched,
+      note: annotationForm.note,
+    };
+    try {
+      if (annotationForm.mode === "edit") {
+        await fetchJson("/api/annotations/" + annotationForm.id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await fetchJson("/api/annotations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...payload, targetType: annotationForm.targetType, targetKey: annotationForm.targetKey }),
+        });
+      }
+      setAnnotationForm(null);
+      setActionMessage("Catatan tersimpan.");
+      setAnnotationRefreshTick((t) => t + 1);
+    } catch (err) {
+      if (String(err.message).includes("409") && annotationForm.mode === "create") {
+        try {
+          const r = await fetchJson(
+            "/api/annotations?targetType=" + annotationForm.targetType + "&targetKeys=" + annotationForm.targetKey,
+          );
+          const existing = (r.data || [])[0];
+          if (existing) {
+            setAnnotationForm({
+              ...annotationForm,
+              mode: "edit",
+              id: existing._id,
+              status: existing.status,
+              isWatched: existing.isWatched || false,
+              note: existing.note || "",
+              error: "Catatan untuk target ini sudah ada. Form berubah menjadi mode ubah.",
+            });
+            return;
+          }
+        } catch { /* jatuh ke pesan umum di bawah */ }
+      }
+      setAnnotationForm({
+        ...annotationForm,
+        error: String(err.message).includes("422")
+          ? "Target tidak ditemukan di dataset terverifikasi."
+          : "Catatan gagal disimpan. Coba lagi.",
+      });
+    }
+  }
+
+  function askDeleteAnnotation(ann) {
+    const label = annotationLabelFor(ann);
+    setConfirmDialog({
+      title: "Hapus anotasi",
+      message: 'Hapus catatan untuk "' + label + '"? Tindakan ini tidak bisa dibatalkan.',
+      confirmLabel: "Hapus anotasi",
+      onConfirm: async () => {
+        await fetchJson("/api/annotations/" + ann._id, { method: "DELETE" });
+        setActionMessage("Anotasi dihapus.");
+        setAnnotationRefreshTick((t) => t + 1);
+      },
+    });
+  }
 
   // Filter ikut URL sebagai query string agar tautan terfilter bisa dibagikan
   // dan refresh tidak kehilangan pilihan. replaceState dipakai supaya riwayat
@@ -313,6 +615,20 @@ export default function App() {
   const navFilterText = activeChips
     .map((chip) => chip.label.replace(/^(Kategori|Tahun): /, ""))
     .join(" · ");
+
+  const productsExportParams = new URLSearchParams();
+  if (productQuery.trim()) productsExportParams.set("q", productQuery.trim());
+  if (category) productsExportParams.set("category", category);
+  if (year) productsExportParams.set("year", year);
+  productsExportParams.set("sort", productSort);
+  productsExportParams.set("page", String(productsPage));
+  productsExportParams.set("pageSize", "10");
+  const annotationExportParams = new URLSearchParams();
+  if (annotationStatus) annotationExportParams.set("status", annotationStatus);
+  if (annotationWatchedOnly) annotationExportParams.set("isWatched", "true");
+  if (annotationQuery.trim()) annotationExportParams.set("q", annotationQuery.trim());
+  annotationExportParams.set("page", String(annotationPage));
+  annotationExportParams.set("pageSize", "10");
 
   const scrollToTop = () =>
     window.scrollTo({
@@ -447,6 +763,57 @@ export default function App() {
           >
             Reset filter
           </button>
+          <button
+            type="button"
+            onClick={() => setShowPresetForm((v) => !v)}
+            className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Simpan tampilan
+          </button>
+          {showPresetForm && (
+            <div className="flex basis-full flex-wrap items-end gap-2">
+              <label className="flex flex-col text-sm font-semibold text-slate-700">
+                Nama preset
+                <input
+                  type="text"
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  maxLength={60}
+                  placeholder="Misal Elektronik 2025"
+                  className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm sm:w-64"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={!presetName.trim()}
+                onClick={savePreset}
+                className="inline-flex min-h-[44px] items-center rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                Simpan preset
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowPresetForm(false); setPresetError(""); }}
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              {presetError && (
+                <p role="alert" className="basis-full text-sm text-red-700">{presetError}</p>
+              )}
+            </div>
+          )}
+          {savedPresets.length > 0 && (
+            <div className="flex basis-full flex-wrap items-center gap-2" aria-label="Preset tampilan tersimpan">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tersimpan</span>
+              {savedPresets.map((p) => (
+                <span key={p._id} className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-slate-300 bg-white py-1 pl-3 pr-1 text-sm">
+                  <button type="button" onClick={() => applyPreset(p)} className="inline-flex min-h-[44px] items-center px-1 font-medium text-slate-800">{p.name}</button>
+                  <button type="button" onClick={() => askDeletePreset(p)} aria-label={"Hapus preset " + p.name} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-base font-bold text-slate-600 hover:bg-slate-100">×</button>
+                </span>
+              ))}
+            </div>
+          )}
           {activeChips.length > 0 && (
             <div
               className="flex basis-full flex-wrap items-center gap-2"
@@ -474,6 +841,10 @@ export default function App() {
             </div>
           )}
         </section>
+
+        {actionMessage && (
+          <p role="status" className="mt-3 text-sm text-teal-800">{actionMessage}</p>
+        )}
 
         {error && (
           <div
@@ -688,9 +1059,18 @@ export default function App() {
                     </ResponsiveContainer>
                     <ul className="mt-2 space-y-1 text-xs text-slate-500">
                       {byCategory.slice(0, 4).map((d) => (
-                        <li key={d.category}>
-                          {d.label}: rating {fmt1(d.avgRating)}, {fmt1(d.positiveShare)}% positif,{" "}
-                          {fmt1(d.lowRatingShare)}% rating rendah
+                        <li key={d.category} className="flex flex-wrap items-center gap-1">
+                          <span>
+                            {d.label}: rating {fmt1(d.avgRating)}, {fmt1(d.positiveShare)}% positif,{" "}
+                            {fmt1(d.lowRatingShare)}% rating rendah
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openAnnotationForm({ targetType: "category", targetKey: d.category, targetLabel: d.label, existing: annotationsByCategory[d.category] })}
+                            className="inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                          >
+                            {annotationsByCategory[d.category] ? "Ubah catatan" : "Catat"}
+                          </button>
                         </li>
                       ))}
                     </ul>
@@ -711,6 +1091,42 @@ export default function App() {
                   Volume review terbesar dalam filter ini, lengkap dengan
                   kualitas rating dan sentimen teksnya.
                 </p>
+                <div className="mb-3 flex flex-wrap items-end gap-3">
+                  <label className="flex flex-col text-sm font-semibold text-slate-700">
+                    Cari nama produk
+                    <input
+                      type="search"
+                      value={productQuery}
+                      onChange={(e) => setProductQuery(e.target.value)}
+                      placeholder="Misal rak atau setrika"
+                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal sm:w-64"
+                    />
+                  </label>
+                  <label className="flex flex-col text-sm font-semibold text-slate-700">
+                    Urutkan
+                    <select
+                      value={productSort}
+                      onChange={(e) => setProductSort(e.target.value)}
+                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal sm:w-56"
+                    >
+                      <option value="reviewCount_desc">Paling banyak direview</option>
+                      <option value="reviewCount_asc">Paling sedikit direview</option>
+                      <option value="avgRating_desc">Rating tertinggi</option>
+                      <option value="avgRating_asc">Rating terendah</option>
+                      <option value="lowRatingShare_desc">Rating rendah tertinggi</option>
+                      <option value="positiveShare_desc">Positif tertinggi</option>
+                      <option value="priceIdr_asc">Harga terendah</option>
+                      <option value="priceIdr_desc">Harga tertinggi</option>
+                      <option value="name_asc">Nama produk A sampai Z</option>
+                    </select>
+                  </label>
+                  <a
+                    href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
+                  >
+                    Unduh halaman ini CSV
+                  </a>
+                </div>
                 <p className="mb-2 text-xs text-slate-500 sm:hidden">
                   Geser tabel ke samping untuk melihat harga dan sentimen lengkap.
                 </p>
@@ -728,19 +1144,20 @@ export default function App() {
                         <th className="px-2 py-2 text-right">Review</th>
                         <th className="px-2 py-2 text-right">Rating</th>
                         <th className="px-2 py-2 text-right">Positif</th>
+                        <th className="px-2 py-2 text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {topProducts.length === 0 ? (
+                      {productsData.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-2 py-4 text-slate-500">
+                          <td colSpan={7} className="px-2 py-4 text-slate-500">
                             Tidak ada produk untuk filter ini.
                           </td>
                         </tr>
                       ) : (
-                        topProducts.map((r, i) => (
+                        productsData.map((r, i) => (
                           <tr key={r.productId} className="border-b border-slate-100">
-                            <td className="px-2 py-2">{i + 1}</td>
+                            <td className="px-2 py-2">{(productsPage - 1) * 10 + i + 1}</td>
                             <td className="max-w-[280px] px-2 py-2">
                               <span className="line-clamp-2">{r.productName}</span>
                               <span className="block text-xs text-slate-500">{r.label}</span>
@@ -755,11 +1172,46 @@ export default function App() {
                             <td className="px-2 py-2 text-right">
                               {fmt1(r.positiveShare)}%
                             </td>
+                            <td className="px-2 py-2 text-right">
+                              {annotationsByProduct[r.productId] && (
+                                <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-teal-800">
+                                  {annotationsByProduct[r.productId].status.replaceAll("_", " ")}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openAnnotationForm({ targetType: "product", targetKey: r.productId, targetLabel: r.productName, existing: annotationsByProduct[r.productId] })}
+                                className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                              >
+                                {annotationsByProduct[r.productId] ? "Ubah catatan" : "Catat"}
+                              </button>
+                            </td>
                           </tr>
                         ))
                       )}
                     </tbody>
                   </table>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={productsPage <= 1}
+                    onClick={() => setProductsPage((p) => Math.max(p - 1, 1))}
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                  >
+                    Sebelumnya
+                  </button>
+                  <span className="text-sm text-slate-600">
+                    Halaman {productsPage} dari {productsTotalPages || 1} · {fmtFull.format(productsTotal)} produk
+                  </span>
+                  <button
+                    type="button"
+                    disabled={productsPage >= productsTotalPages}
+                    onClick={() => setProductsPage((p) => p + 1)}
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                  >
+                    Berikutnya
+                  </button>
                 </div>
               </article>
 
@@ -828,6 +1280,117 @@ export default function App() {
           </main>
         )}
 
+        {summary && (
+          <section id="catatan-pengguna" className="mb-4 scroll-mt-20">
+            <article className={cardClass}>
+              <h2 className="text-base font-semibold text-slate-800">
+                Catatan dan pantauan saya
+              </h2>
+              <p className="mb-3 mt-1 text-sm text-slate-500">
+                Catatan keputusan milik saya sendiri atas produk dan kategori.
+                Data ini terpisah dari dataset review terverifikasi dan tidak
+                mengubah angka dashboard.
+              </p>
+              <div className="mb-3 flex flex-wrap items-end gap-3">
+                <label className="flex flex-col text-sm font-semibold text-slate-700">
+                  Status
+                  <select
+                    value={annotationStatus}
+                    onChange={(e) => { setAnnotationStatus(e.target.value); setAnnotationPage(1); }}
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal sm:w-48"
+                  >
+                    <option value="">Semua status</option>
+                    <option value="perlu_dicek">Perlu dicek</option>
+                    <option value="dipantau">Dipantau</option>
+                    <option value="selesai">Selesai</option>
+                  </select>
+                </label>
+                <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={annotationWatchedOnly}
+                    onChange={(e) => { setAnnotationWatchedOnly(e.target.checked); setAnnotationPage(1); }}
+                    className="h-5 w-5"
+                  />
+                  Hanya yang dipantau
+                </label>
+                <label className="flex flex-col text-sm font-semibold text-slate-700">
+                  Cari catatan
+                  <input
+                    type="search"
+                    value={annotationQuery}
+                    onChange={(e) => { setAnnotationQuery(e.target.value); setAnnotationPage(1); }}
+                    placeholder="Kata kunci catatan"
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal sm:w-56"
+                  />
+                </label>
+                <a
+                  href={API_BASE + "api/annotations/export.csv?" + annotationExportParams.toString()}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
+                >
+                  Unduh catatan CSV
+                </a>
+              </div>
+              {annotationPanel.length === 0 ? (
+                <p className="py-4 text-sm text-slate-500">
+                  Belum ada catatan yang cocok. Gunakan tombol Catat pada tabel produk atau daftar kategori untuk membuat catatan pertama.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {annotationPanel.map((ann) => (
+                    <li key={ann._id} className="flex flex-wrap items-center gap-2 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium">{annotationLabelFor(ann)}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          <span className="font-semibold uppercase tracking-wide text-teal-800">{ann.status.replaceAll("_", " ")}</span>
+                          {ann.isWatched ? " · Dipantau" : ""}
+                          {" · Diubah "}{new Date(ann.updatedAt).toLocaleDateString("id-ID")}
+                        </p>
+                        {ann.note && <p className="mt-1 text-sm text-slate-700">{ann.note}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAnnotationForm({ targetType: ann.targetType, targetKey: ann.targetKey, targetLabel: annotationLabelFor(ann), existing: ann })}
+                        className="inline-flex min-h-[44px] items-center rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50"
+                      >
+                        Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => askDeleteAnnotation(ann)}
+                        className="inline-flex min-h-[44px] items-center rounded-lg border border-red-300 px-3 text-sm font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        Hapus
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={annotationPage <= 1}
+                  onClick={() => setAnnotationPage((p) => Math.max(p - 1, 1))}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                >
+                  Sebelumnya
+                </button>
+                <span className="text-sm text-slate-600">
+                  Halaman {annotationPage} · {fmtFull.format(annotationTotal)} catatan
+                </span>
+                <button
+                  type="button"
+                  disabled={annotationPage * 10 >= annotationTotal}
+                  onClick={() => setAnnotationPage((p) => p + 1)}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </article>
+          </section>
+        )}
+
         <footer
           id="sumber-data"
           className="scroll-mt-20 pb-8 pt-2 text-sm leading-relaxed text-slate-500"
@@ -851,6 +1414,102 @@ export default function App() {
           </p>
         </footer>
       </div>
+      {annotationForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="annotation-form-title">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <h3 id="annotation-form-title" className="text-base font-semibold text-slate-900">
+              {annotationForm.mode === "edit" ? "Ubah catatan" : "Catat"} untuk {annotationForm.targetLabel}
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Target terkunci: {annotationForm.targetType === "product" ? "Produk" : "Kategori"} {annotationForm.targetKey}
+            </p>
+            <label className="mt-3 flex flex-col text-sm font-semibold text-slate-700">
+              Status tindak lanjut
+              <select
+                value={annotationForm.status}
+                onChange={(e) => setAnnotationForm((f) => ({ ...f, status: e.target.value }))}
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal"
+              >
+                <option value="perlu_dicek">Perlu dicek</option>
+                <option value="dipantau">Dipantau</option>
+                <option value="selesai">Selesai</option>
+              </select>
+            </label>
+            <label className="mt-2 flex min-h-[44px] items-center gap-2 text-sm font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={annotationForm.isWatched}
+                onChange={(e) => setAnnotationForm((f) => ({ ...f, isWatched: e.target.checked }))}
+                className="h-5 w-5"
+              />
+              Pantau benda ini
+            </label>
+            <label className="mt-1 flex flex-col text-sm font-semibold text-slate-700">
+              Catatan
+              <textarea
+                value={annotationForm.note}
+                maxLength={500}
+                rows={4}
+                onChange={(e) => setAnnotationForm((f) => ({ ...f, note: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal"
+              />
+            </label>
+            <p className="mt-1 text-right text-xs text-slate-500">{annotationForm.note.length}/500</p>
+            {annotationForm.error && (
+              <p role="alert" className="mt-2 text-sm text-red-700">{annotationForm.error}</p>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAnnotationForm(null)}
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={submitAnnotation}
+                className="inline-flex min-h-[44px] items-center rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800"
+              >
+                Simpan catatan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <h3 id="confirm-title" className="text-base font-semibold text-slate-900">{confirmDialog.title}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">{confirmDialog.message}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmDialog(null)}
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const dialog = confirmDialog;
+                  setConfirmDialog(null);
+                  try {
+                    await dialog.onConfirm();
+                  } catch {
+                    setActionMessage("Tindakan gagal. Coba lagi.");
+                  }
+                }}
+                className="inline-flex min-h-[44px] items-center rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                {confirmDialog.confirmLabel || "Hapus"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showBackToTop && (
         <button
           type="button"
