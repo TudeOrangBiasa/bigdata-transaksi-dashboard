@@ -1,78 +1,237 @@
-// Importer sekali jalan dari berkas JSON array ke MongoDB.
-// Membaca berkas secara streaming (stream-json), jadi berkas 205 MB
-// dengan 1.000.000 dokumen tidak dimuat seluruhnya ke memori.
-// Mode demo bersifat idempotent: koleksi target dihapus dulu, lalu
-// diisi ulang dari sumber yang sama, hasil akhirnya selalu sama.
+// Importer dataset review Tokopedia dari berkas JSON array produk.
+//
+// Berkas sumber berisi 5.553 objek produk dan tiap produk membawa
+// daftar review di dalam field "reviews". Sebagian objek produk
+// berduplikat persis di sumber (product_id yang sama muncul lebih
+// dari sekali dengan daftar review yang sama), jadi importer
+// menggabungkan produk menurut product_id dan membuang review
+// berduplikat menurut review_id. Review unik hasil dedupe adalah
+// 1.228.798 dari 1.346.623 entri review di berkas sumber.
+//
+// Importer membaca berkas secara streaming (stream-json), lalu
+// meledakkan (explode) setiap review unik menjadi satu dokumen di
+// koleksi "reviews" dan menyimpan produk gabungan di koleksi
+// "products". Seluruh array 663 MB tidak pernah dimuat sekaligus
+// ke memori.
+//
+// Mode demo bersifat idempotent: kedua koleksi target dikosongkan
+// dulu, lalu diisi ulang dari sumber yang sama, hasil akhirnya
+// selalu sama.
 //
 // Pakai:
-//   npm run import            (berkas penuh 1.000.000 baris, bawaan)
-//   npm run import:sample     (sampel 500 baris)
-//   node src/import.js --file <path.json> --batch 2000
+//   npm run import            (penuh, semua produk dan review unik)
+//   npm run import:sample     (20 produk pertama, untuk uji cepat)
+//   node src/import.js --file <path.json> --limit <n produk>
 
 import { createReadStream } from "node:fs";
 import streamArrayPkg from "stream-json/streamers/stream-array.js";
 
 const streamArray = streamArrayPkg.streamArray || streamArrayPkg;
-import { getDb, closeDb, DATABASE_NAME, COLLECTION_NAME } from "./db.js";
+import {
+  getDb,
+  closeDb,
+  DATABASE_NAME,
+  PRODUCTS_COLLECTION,
+  REVIEWS_COLLECTION,
+} from "./db.js";
+import { analyzeSentiment } from "./sentiment.js";
 
-// Berkas sumber tidak ikut repo (ukuran 205 MB). Taruh di data/transactions.json
-// atau arahkan lewat env TRANSACTIONS_FILE / --file.
-const DEFAULT_FILE = process.env.TRANSACTIONS_FILE || "data/transactions.json";
+// Berkas sumber tidak ikut repo (ukuran 663 MB). Taruh di
+// data/tokopedia_products_with_review.json atau arahkan lewat
+// env DATASET_FILE / --file.
+const DEFAULT_FILE =
+  process.env.DATASET_FILE || "data/tokopedia_products_with_review.json";
 
 function parseArgs(argv) {
-  const out = { file: DEFAULT_FILE, batch: 2000 };
+  const out = { file: DEFAULT_FILE, limit: 0 };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--file" && argv[i + 1]) out.file = argv[++i];
-    else if (argv[i] === "--batch" && argv[i + 1]) out.batch = Number(argv[++i]);
+    else if (argv[i] === "--limit" && argv[i + 1]) out.limit = Number(argv[++i]);
   }
-  if (!Number.isInteger(out.batch) || out.batch < 1) out.batch = 2000;
+  if (!Number.isInteger(out.limit) || out.limit < 0) out.limit = 0;
   return out;
 }
 
+// Harga di sumber berbentuk string digit ("108500") atau "None".
+// Format selain digit murni dicatat sebagai anomali, bukan dibiarkan
+// berubah diam-diam: nilainya tetap diparsing dari digit yang ada
+// agar dapat diaudit lewat counter.
+function parsePriceIdr(value, stats) {
+  if (value == null) return null;
+  const text = String(value).trim();
+  if (text === "" || text.toLowerCase() === "none") return null;
+  if (!/^\d+$/.test(text)) stats.invalidPrice++;
+  const n = Number(text.replace(/[^0-9]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function parseCount(value) {
+  if (value == null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+// bad_rating_reason berbentuk "Kendala: Alasan A, Alasan B" atau "".
+function parseBadReasons(text) {
+  const cleaned = String(text || "").replace(/^Kendala:\s*/i, "").trim();
+  if (!cleaned) return [];
+  return cleaned
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function splitCategory(raw) {
+  const parts = String(raw || "").split("|").map((s) => s.trim());
+  return {
+    category: parts[0] || "lainnya",
+    subcategory: parts[1] ? parts[1] : null,
+  };
+}
+
 async function main() {
-  const { file, batch } = parseArgs(process.argv.slice(2));
+  const { file, limit } = parseArgs(process.argv.slice(2));
   const started = Date.now();
   const db = await getDb();
-  const col = db.collection(COLLECTION_NAME);
+  const productsCol = db.collection(PRODUCTS_COLLECTION);
+  const reviewsCol = db.collection(REVIEWS_COLLECTION);
 
-  await col.drop().catch(() => {});
-  console.log(`Koleksi ${DATABASE_NAME}.${COLLECTION_NAME} dikosongkan.`);
+  await productsCol.drop().catch(() => {});
+  await reviewsCol.drop().catch(() => {});
+  console.log(`Koleksi ${DATABASE_NAME}.${PRODUCTS_COLLECTION} dan ${DATABASE_NAME}.${REVIEWS_COLLECTION} dikosongkan.`);
   console.log(`Sumber: ${file}`);
 
   const parser = createReadStream(file).pipe(
     streamArray.withParserAsStream(),
   );
 
-  let docs = [];
-  let inserted = 0;
+  const productById = new Map();
+  const seenReviewIds = new Set();
+  const stats = { invalidPrice: 0 };
+  let reviews = [];
+  let sourceObjects = 0;
+  let sourceReviewEntries = 0;
+  let reviewCount = 0;
+  let duplicateReviewsSkipped = 0;
+  let reviewWithText = 0;
+
+  async function flushReviews() {
+    if (reviews.length === 0) return;
+    await reviewsCol.insertMany(reviews, { ordered: false });
+    reviews = [];
+  }
+
   for await (const chunk of parser) {
-    docs.push(chunk.value);
-    if (docs.length >= batch) {
-      await col.insertMany(docs, { ordered: false });
-      inserted += docs.length;
-      docs = [];
-      if (inserted % 100000 === 0) {
-        console.log(`... ${inserted} dokumen masuk`);
-      }
+    const p = chunk.value;
+    sourceObjects++;
+    const { category, subcategory } = splitCategory(p.category);
+    const priceIdr = parsePriceIdr(p.price, stats);
+    const productReviews = Array.isArray(p.reviews) ? p.reviews : [];
+    sourceReviewEntries += productReviews.length;
+
+    const productId = Number(p.product_id);
+    if (!productById.has(productId)) {
+      productById.set(productId, {
+        productId,
+        name: String(p.name || ""),
+        category,
+        subcategory,
+        priceIdr,
+        // discounted_price di sumber adalah harga coret sebelum diskon
+        // (terverifikasi nilainya selalu lebih besar dari price bila ada).
+        stickerPriceIdr: parsePriceIdr(p.discounted_price, stats),
+        soldCount: parseCount(p.count_sold),
+        stock: parseCount(p.stock),
+        preorder: Boolean(p.preorder),
+        goldMerchant: Boolean(p.gold_merchant),
+        isOfficial: Boolean(p.is_official),
+        isTopAds: Boolean(p.is_topads),
+        ratingAverage: parseCount(p.rating_average),
+        shopId: parseCount(p.shop_id),
+        shopLocation: p.shop_location ? String(p.shop_location) : null,
+        warehouseId: parseCount(p.warehouse_id),
+        productUrl: p.product_url ? String(p.product_url) : null,
+        reviewCount: 0,
+      });
     }
+    const productDoc = productById.get(productId);
+
+    for (const rev of productReviews) {
+      const reviewId =
+        rev.review_id != null ? String(rev.review_id) : null;
+      if (reviewId !== null) {
+        // review_id sumber numerik; kunci numerik jauh lebih hemat
+        // memori daripada 1,2 juta string di dalam Set.
+        const dedupeKey = /^\d+$/.test(reviewId) ? Number(reviewId) : reviewId;
+        if (seenReviewIds.has(dedupeKey)) {
+          duplicateReviewsSkipped++;
+          continue;
+        }
+        seenReviewIds.add(dedupeKey);
+      }
+      const message = String(rev.message || "").trim();
+      const sentiment = analyzeSentiment(message);
+      const epoch = Number(rev.review_time);
+      reviews.push({
+        reviewId,
+        productId,
+        productName: productDoc.name,
+        category,
+        subcategory,
+        shopId: productDoc.shopId,
+        variantName: rev.variant_name ? String(rev.variant_name).trim() || null : null,
+        message: message || null,
+        hasText: message.length > 0,
+        rating: parseCount(rev.review_rating),
+        reviewDate:
+          Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : null,
+        reviewLike: parseCount(rev.review_like) || 0,
+        hasSellerResponse: Boolean(String(rev.review_response || "").trim()),
+        badReasons:
+          Number(rev.review_rating) <= 2
+            ? parseBadReasons(rev.bad_rating_reason)
+            : [],
+        sentimentScore: sentiment.score,
+        sentimentLabel: sentiment.label,
+        posHits: sentiment.posHits,
+        negHits: sentiment.negHits,
+        priceIdr,
+      });
+      reviewCount++;
+      productDoc.reviewCount++;
+      if (message) reviewWithText++;
+      if (reviews.length >= 2000) await flushReviews();
+    }
+
+    if (sourceObjects % 500 === 0) {
+      console.log(`... ${sourceObjects} objek produk sumber, ${reviewCount} review unik masuk`);
+    }
+    if (limit > 0 && sourceObjects >= limit) break;
   }
-  if (docs.length > 0) {
-    await col.insertMany(docs, { ordered: false });
-    inserted += docs.length;
+  await flushReviews();
+
+  const mergedProducts = [...productById.values()];
+  for (let i = 0; i < mergedProducts.length; i += 500) {
+    await productsCol.insertMany(mergedProducts.slice(i, i + 500), {
+      ordered: false,
+    });
   }
 
-  // Index untuk filter dashboard. transaction_id tidak dibuat unik
-  // di sini karena data sumber dipercaya dari modul dan tujuannya
-  // hanya mempercepat agregasi per kategori, pelanggan, tanggal.
-  await col.createIndex({ category: 1 });
-  await col.createIndex({ customer_id: 1 });
-  await col.createIndex({ date: 1 });
+  await reviewsCol.createIndex({ category: 1, reviewDate: 1 });
+  await reviewsCol.createIndex({ productId: 1 });
+  await reviewsCol.createIndex({ sentimentLabel: 1 });
+  await reviewsCol.createIndex({ rating: 1 });
+  await reviewsCol.createIndex({ badReasons: 1 });
+  await productsCol.createIndex({ category: 1 });
+  await productsCol.createIndex({ productId: 1 });
 
-  const total = await col.countDocuments();
+  const totalProducts = await productsCol.countDocuments();
+  const totalReviews = await reviewsCol.countDocuments();
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(`Selesai dalam ${seconds} detik.`);
-  console.log(`Dokumen dimasukkan: ${inserted}`);
-  console.log(`Hasil countDocuments(): ${total}`);
+  console.log(`Objek produk sumber: ${sourceObjects}, produk unik: ${totalProducts}`);
+  console.log(`Entri review sumber: ${sourceReviewEntries}, review unik dimasukkan: ${totalReviews} (dengan teks: ${reviewWithText}, duplikat dibuang: ${duplicateReviewsSkipped})`);
+  console.log(`Harga tidak berformat digit murni: ${stats.invalidPrice}`);
   await closeDb();
 }
 

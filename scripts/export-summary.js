@@ -24,7 +24,9 @@ const summary = await get("/api/summary");
 const byCategory = await get("/api/by-category");
 const trendMonth = await get("/api/trend?granularity=month");
 const trendYear = await get("/api/trend?granularity=year");
-const topCustomers = await get("/api/top-customers?limit=10");
+const topProducts = await get("/api/top-products?limit=10");
+const badReasons = await get("/api/bad-reasons");
+const filters = await get("/api/filters");
 const health = await get("/api/health");
 
 const payload = {
@@ -34,10 +36,12 @@ const payload = {
   byCategory,
   trendMonth,
   trendYear,
-  topCustomers,
+  topProducts,
+  badReasons,
+  filters,
 };
 
 await mkdir(path.dirname(out), { recursive: true });
 await writeFile(out, JSON.stringify(payload, null, 2) + "\n", "utf8");
 console.log(`Terkirim ke ${out}`);
-console.log(`count=${health.count} totalRevenue=${summary.totalRevenue}`);
+console.log(`reviews=${health.reviews} totalReviews=${summary.totalReviews}`);
