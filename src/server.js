@@ -19,6 +19,7 @@ import express from "express";
 import compression from "compression";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import fs from "node:fs";
 import { ObjectId } from "mongodb";
 import {
   getDb,
@@ -69,6 +70,45 @@ function categoryLabel(slug) {
 const app = express();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(here, "..", "dist");
+const ACCESS_LOG_PATH = process.env.ACCESS_LOG_PATH || "/var/log/sites/bigdata-access.log";
+const ACCESS_LOG_MAX_BYTES = 10 * 1024 * 1024;
+
+function appendAccessLog(entry) {
+  try {
+    const dir = path.dirname(ACCESS_LOG_PATH);
+    if (!fs.existsSync(dir)) return;
+    try {
+      const st = fs.statSync(ACCESS_LOG_PATH);
+      if (st.size >= ACCESS_LOG_MAX_BYTES) {
+        fs.renameSync(ACCESS_LOG_PATH, `${ACCESS_LOG_PATH}.1`);
+      }
+    } catch {
+      // File may not exist yet.
+    }
+    fs.appendFile(ACCESS_LOG_PATH, `${JSON.stringify(entry)}\n`, () => {});
+  } catch {
+    // Never fail HTTP requests due to logging.
+  }
+}
+
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  res.on("finish", () => {
+    appendAccessLog({
+      ts: new Date().toISOString(),
+      method: req.method,
+      path: req.originalUrl,
+      status: res.statusCode,
+      ms: Date.now() - startedAt,
+      ip: req.socket?.remoteAddress || null,
+      cfIp: req.headers["cf-connecting-ip"] || null,
+      xff: req.headers["x-forwarded-for"] || null,
+      ua: req.headers["user-agent"] || null,
+    });
+  });
+  next();
+});
+
 app.use(compression());
 app.use(express.static(distDir));
 app.use(express.json({ limit: "16kb" }));

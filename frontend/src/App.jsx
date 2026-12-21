@@ -134,7 +134,10 @@ const API_BASE = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
 async function fetchJson(url, options) {
   const res = await fetch(API_BASE + url.replace(/^\/+/, ""), options);
   if (!res.ok) throw new Error(url + " menjawab status " + res.status);
-  return res.json();
+  if (res.status === 204) return null;
+  const text = await res.text();
+  if (!text) return null;
+  return JSON.parse(text);
 }
 
 // Satu registry bagian dashboard. Navbar, id target, dan observer bagian
