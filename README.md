@@ -382,6 +382,10 @@ Cara ketiga adalah `scripts/validasi-sentimen.js` yang berjalan atas database ha
 
 Bukti lain: `scripts/export-summary.js` mengambil jawaban endpoint yang sedang berjalan dan menulisnya ke `ringkasan-agregat.json`.
 
+## Verifikasi formal
+
+Tiga invariant integritas data untuk alur tulis produk, ulasan, dan anotasi dimodelkan dengan TLA+ di folder `formal/`. Sebelum middleware antrean tulis ditambahkan, TLC menemukan tiga race condition (statistik produk basi, ulasan atau anotasi yatim setelah hapus produk, dan nama produk tidak tersebar ke ulasan baru). Sesudah antrean tulis, ketiga model lulus. Ringkasan invariant, batas semesta, dan hasil TLC ada di `formal/README.md`; panduan menjalankan ulang pemeriksaan ada di `.claude/skills/data-integrity/SKILL.md`.
+
 ## Struktur folder
 
 ```text
@@ -438,6 +442,7 @@ bigdata-transaksi-dashboard/
     sync-product-stats.mjs (sinkron statistik produk dari reviews)
     test-features.mjs (uji CRUD, CSV, dan ML)
   ml/                   (skrip latih dan artefak model)
+  formal/               (model TLA+ dan laporan TLC)
   README.md
 ```
 
