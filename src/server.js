@@ -145,7 +145,7 @@ function serializeApiWrites(req, res, next) {
             resolve();
           }
         };
-        if (req.destroyed || res.destroyed) {
+        if (res.destroyed) {
           release();
           return;
         }
