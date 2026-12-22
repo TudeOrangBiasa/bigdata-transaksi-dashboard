@@ -206,6 +206,100 @@ try {
   const badDecision = await req("POST", "/api/ml/insights/" + encodeURIComponent(firstInsight?.reviewId || "x") + "/decision", { decision: "dikoreksi" });
   check("Keputusan dikoreksi tanpa correctedLabel ditolak 400", badDecision.status === 400);
 
+  // ---------- Konkurensi: antrean tulis mencegah statistik basi dan data yatim ----------
+  const PID3 = PID + 2;
+  cleanupProductIds.add(PID3);
+  const created3 = await req("POST", "/api/products", {
+    productId: PID3,
+    name: "Produk Konkuren " + marker,
+    category: "elektronik",
+  });
+  check("Produk uji konkuren dibuat", created3.status === 201);
+  const ratings = [5, 5, 5, 1, 1];
+  const parallelAdds = await Promise.all(
+    ratings.map((rating, i) =>
+      req("POST", "/api/products/" + PID3 + "/reviews", {
+        reviewId: `konk-${marker}-${i}`,
+        rating,
+        message: rating >= 4 ? "barang bagus dan pengiriman cepat" : "barang rusak dan penjual tidak responsif",
+        reviewDate: "2026-12-22",
+      }),
+    ),
+  );
+  check("Lima ulasan paralel berhasil semua", parallelAdds.every((r) => r.status === 201));
+  const konkDetail = await req("GET", "/api/products/" + PID3 + "/detail?page=1");
+  check(
+    "Statistik produk konsisten setelah lima ulasan paralel",
+    konkDetail.json?.stats?.totalReviews === 5 &&
+      konkDetail.json?.stats?.avgRating === 3.4 &&
+      konkDetail.json?.stats?.lowRating === 2,
+    JSON.stringify(konkDetail.json?.stats),
+  );
+
+  // Hapus produk bersamaan dengan tambah ulasan: tidak boleh menyisakan ulasan yatim.
+  const [raceDelete, raceCreate] = await Promise.all([
+    req("DELETE", "/api/products/" + PID3),
+    req("POST", "/api/products/" + PID3 + "/reviews", {
+      reviewId: `konk-${marker}-race`,
+      rating: 4,
+      message: "barang sesuai foto",
+      reviewDate: "2026-12-22",
+    }),
+  ]);
+  if (raceDelete.status === 200) cleanupProductIds.delete(PID3);
+  const orphanSearch = await req("GET", "/api/products?q=" + encodeURIComponent("Produk Konkuren " + marker) + "&year=2026");
+  check(
+    "Hapus produk bersamaan dengan tambah ulasan tidak menyisakan ulasan yatim",
+    raceDelete.status === 200 && (raceCreate.status === 201 || raceCreate.status === 404) && orphanSearch.json?.total === 0,
+    JSON.stringify({ delete: raceDelete.status, create: raceCreate.status, total: orphanSearch.json?.total }),
+  );
+
+  // Bersihkan ulasan yatim bila ada (tidak diharapkan dengan antrean tulis).
+  const raceReviewId = `konk-${marker}-race`;
+  void raceReviewId;
+
+  // Hapus produk bersamaan dengan buat anotasi: tidak boleh menyisakan anotasi yatim.
+  const PID4 = PID + 3;
+  cleanupProductIds.add(PID4);
+  await req("POST", "/api/products", { productId: PID4, name: "Produk Konkuren Anotasi " + marker, category: "elektronik" });
+  const annMarker = "uji-konkuren-" + marker;
+  const [raceDelAnn, raceAddAnn] = await Promise.all([
+    req("DELETE", "/api/products/" + PID4),
+    req("POST", "/api/annotations", {
+      targetType: "product",
+      targetKey: PID4,
+      status: "perlu_dicek",
+      note: annMarker,
+    }),
+  ]);
+  if (raceDelAnn.status === 200) cleanupProductIds.delete(PID4);
+  const orphanAnn = await req("GET", "/api/annotations?q=" + encodeURIComponent(annMarker) + "&page=1&pageSize=10");
+  check(
+    "Hapus produk bersamaan dengan tambah anotasi tidak menyisakan anotasi yatim",
+    raceDelAnn.status === 200 && orphanAnn.json?.total === 0,
+    JSON.stringify({ delete: raceDelAnn.status, create: raceAddAnn.status, total: orphanAnn.json?.total }),
+  );
+
+  // Ubah nama produk bersamaan dengan tambah ulasan: metadata ulasan harus sama dengan produk.
+  const PID5 = PID + 4;
+  cleanupProductIds.add(PID5);
+  await req("POST", "/api/products", { productId: PID5, name: "Nama Awal " + marker, category: "elektronik" });
+  const [racePatch, raceAddReview] = await Promise.all([
+    req("PATCH", "/api/products/" + PID5, { name: "Nama Baru " + marker }),
+    req("POST", "/api/products/" + PID5 + "/reviews", {
+      reviewId: `konk-${marker}-meta`,
+      rating: 5,
+      message: "barang bagus",
+      reviewDate: "2026-12-22",
+    }),
+  ]);
+  const metaDetail = await req("GET", "/api/products/" + PID5 + "/detail?page=1");
+  check(
+    "Ubah nama produk bersamaan dengan tambah ulasan tetap konsisten",
+    racePatch.status === 200 && raceAddReview.status === 201 && metaDetail.json?.product?.name === "Nama Baru " + marker && metaDetail.json?.reviews?.[0]?.productName === "Nama Baru " + marker,
+    JSON.stringify({ patch: racePatch.status, add: raceAddReview.status, reviewName: metaDetail.json?.reviews?.[0]?.productName }),
+  );
+
   // ---------- Delete produk (cascade) ----------
   const delProd = await req("DELETE", "/api/products/" + PID2);
   cleanupProductIds.delete(PID2);

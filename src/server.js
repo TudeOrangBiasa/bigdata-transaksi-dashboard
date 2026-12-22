@@ -125,6 +125,40 @@ app.use((err, _req, res, next) => {
   return next(err);
 });
 
+// Semua request tulis API dijalankan berurutan dalam satu antrean di proses
+// ini. Tanpa antrean, dua request yang saling menimpa (misalnya tambah ulasan
+// dan hapus produk, atau dua hitung ulang statistik produk) dapat saling
+// mendahului dan meninggalkan statistik basi atau data yatim. Model TLA+ di
+// formal/ membuktikan invariant ini untuk kode ber-antrean.
+let apiWriteQueue = Promise.resolve();
+function serializeApiWrites(req, res, next) {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    return next();
+  }
+  const run = apiWriteQueue.then(
+    () =>
+      new Promise((resolve) => {
+        let released = false;
+        const release = () => {
+          if (!released) {
+            released = true;
+            resolve();
+          }
+        };
+        if (req.destroyed || res.destroyed) {
+          release();
+          return;
+        }
+        res.on("finish", release);
+        res.on("close", release);
+        next();
+      }),
+  );
+  apiWriteQueue = run.catch(() => {});
+  return undefined;
+}
+app.use("/api", serializeApiWrites);
+
 function buildReviewMatch(query) {
   const match = {};
   if (typeof query.category === "string" && query.category.trim()) {
