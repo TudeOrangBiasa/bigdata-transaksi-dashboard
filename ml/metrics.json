@@ -1,0 +1,35 @@
+{
+  "version": "tfidf-logreg-v1-2026-12-22",
+  "trainedAt": "2026-12-22T03:14:26.897234+00:00",
+  "source": "/tmp/ml-review-samples.jsonl",
+  "dataset": {
+    "total": 30000,
+    "train": 24000,
+    "test": 6000,
+    "labelRule": "rating 1-2 negatif, 4-5 positif (weak label)"
+  },
+  "model": {
+    "accuracy": 0.9297,
+    "macroF1": 0.9297,
+    "perClass": {
+      "negatif": {
+        "precision": 0.9294,
+        "recall": 0.93,
+        "f1": 0.9297,
+        "support": 3000
+      },
+      "positif": {
+        "precision": 0.93,
+        "recall": 0.9293,
+        "f1": 0.9296,
+        "support": 3000
+      }
+    }
+  },
+  "baselineLeksikon": {
+    "accuracy": 0.7137,
+    "macroF1": 0.692,
+    "note": "leksikon dianggap menebak negatif hanya bila sentimentLabel=negatif, sisanya positif"
+  },
+  "disclaimer": "Insight ML adalah saran yang perlu dicek pemilik toko, bukan label final."
+}

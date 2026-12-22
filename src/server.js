@@ -17,6 +17,7 @@
 
 import express from "express";
 import compression from "compression";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
@@ -27,10 +28,15 @@ import {
   REVIEWS_COLLECTION,
   SAVED_FILTERS_COLLECTION,
   ANNOTATIONS_COLLECTION,
+  ML_FEEDBACK_COLLECTION,
   OWNER_ID,
   closeDb,
   ensureUserIndexes,
 } from "./db.js";
+import { parseBadReasons, parseReviewDate, buildReviewFields, buildReviewDocument } from "./review-fields.js";
+import { recomputeProductStats } from "./product-stats.js";
+import { importCsv, CsvImportError } from "./csv-import.js";
+import { getMlInfo, mlAvailable, predictSentiment } from "./ml.js";
 
 const PORT = Number(process.env.PORT || 4020);
 const CATEGORY_LABELS = {
@@ -268,6 +274,216 @@ function mapProductRow(r) {
 function csvCell(value) {
   const text = value === null || value === undefined ? "" : String(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+const PRODUCT_COLLECTION_SORTS = {
+  reviewCount_desc: { reviewCount: -1, _id: 1 },
+  reviewCount_asc: { reviewCount: 1, _id: 1 },
+  avgRating_desc: { avgRating: -1, _id: 1 },
+  avgRating_asc: { avgRating: 1, _id: 1 },
+  lowRatingShare_desc: { lowRatingShare: -1, _id: 1 },
+  positiveShare_desc: { positiveShare: -1, _id: 1 },
+  priceIdr_asc: { priceIdr: 1, _id: 1 },
+  priceIdr_desc: { priceIdr: -1, _id: 1 },
+  name_asc: { name: 1, _id: 1 },
+};
+
+function mapProductDoc(p) {
+  return {
+    productId: p.productId,
+    productName: p.name,
+    category: p.category,
+    label: categoryLabel(p.category),
+    priceIdr: p.priceIdr ?? null,
+    reviewCount: p.reviewCount || 0,
+    avgRating: round2(p.avgRating || 0),
+    positiveShare: round2(p.positiveShare || 0),
+    lowRatingShare: round2(p.lowRatingShare || 0),
+    subcategory: p.subcategory ?? null,
+    soldCount: p.soldCount ?? null,
+    stock: p.stock ?? null,
+    shopLocation: p.shopLocation ?? null,
+    productUrl: p.productUrl ?? null,
+  };
+}
+
+async function fetchProductRows(params) {
+  if (!params.year) {
+    const db = await getDb();
+    const match = {};
+    if (params.category) match.category = params.category;
+    if (params.q) match.name = { $regex: params.q, $options: "i" };
+    const sort = PRODUCT_COLLECTION_SORTS[params.sort] || PRODUCT_COLLECTION_SORTS.reviewCount_desc;
+    const col = db.collection(PRODUCTS_COLLECTION);
+    const [rows, total] = await Promise.all([
+      col
+        .find(match, { projection: { _id: 0 } })
+        .sort(sort)
+        .skip((params.page - 1) * params.pageSize)
+        .limit(params.pageSize)
+        .toArray(),
+      col.countDocuments(match),
+    ]);
+    return { rows: rows.map(mapProductDoc), total };
+  }
+  const match = buildReviewMatch(params);
+  const baseStages = [{ $match: match }, productGroupStage(), productComputedStage()];
+  if (params.q) baseStages.push({ $match: { productName: { $regex: params.q, $options: "i" } } });
+  const [facet] = await aggregate(REVIEWS_COLLECTION, [
+    ...baseStages,
+    { $sort: PRODUCT_SORTS[params.sort] },
+    {
+      $facet: {
+        rows: [
+          { $skip: (params.page - 1) * params.pageSize },
+          { $limit: params.pageSize },
+        ],
+        totalCount: [{ $count: "n" }],
+      },
+    },
+  ]);
+  return {
+    rows: facet.rows.map(mapProductRow),
+    total: facet.totalCount[0]?.n || 0,
+  };
+}
+
+function parseNullableInt(value, { min = 0 } = {}) {
+  if (value === null || value === undefined || value === "") return { ok: true, value: null };
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min) return { ok: false };
+  return { ok: true, value: n };
+}
+
+function parseProductBody(body, { partial = false } = {}) {
+  const fields = {};
+  if (!isPlainObject(body)) return { fields: { body: "body harus berupa objek JSON" }, value: null };
+  const allowed = partial
+    ? ["name", "category", "subcategory", "priceIdr", "soldCount", "stock", "shopLocation", "productUrl"]
+    : ["productId", "name", "category", "subcategory", "priceIdr", "soldCount", "stock", "shopLocation", "productUrl"];
+  collectUnknown(body, allowed, fields);
+  if (body.ownerId !== undefined) fields.ownerId = "ownerId diturunkan server, tidak boleh dikirim client";
+  if (partial && Object.keys(body).filter((k) => allowed.includes(k)).length === 0) {
+    fields.body = "minimal satu field harus dikirim";
+  }
+  const value = {};
+  if (!partial || "productId" in body) {
+    if (!partial && body.productId !== undefined && body.productId !== null && body.productId !== "") {
+      const pid = parseNullableInt(body.productId, { min: 1 });
+      if (!pid.ok) fields.productId = "productId harus bilangan bulat positif";
+      else value.productId = pid.value;
+    } else if (!partial) {
+      value.productId = undefined;
+    }
+  }
+  if (!partial || "name" in body) {
+    if (typeof body.name !== "string" || body.name.trim().length < 1 || body.name.trim().length > 300) {
+      fields.name = "name wajib diisi, maksimal 300 karakter";
+    } else value.name = body.name.trim();
+  }
+  if (!partial || "category" in body) {
+    const raw = body.category === undefined || body.category === null || String(body.category).trim() === "" ? "lainnya" : String(body.category).trim().toLowerCase();
+    if (!/^[a-z0-9_]+$/.test(raw)) fields.category = "category harus slug huruf kecil, angka, atau garis bawah";
+    else value.category = raw;
+  }
+  for (const [field, max] of [["subcategory", 120], ["shopLocation", 120], ["productUrl", 500]]) {
+    if (!partial || field in body) {
+      const raw = body[field];
+      if (raw === undefined || raw === null) value[field] = null;
+      else if (typeof raw !== "string" || raw.trim().length > max) fields[field] = `${field} maksimal ${max} karakter`;
+      else value[field] = raw.trim() || null;
+    }
+  }
+  for (const field of ["priceIdr", "soldCount", "stock"]) {
+    if (!partial || field in body) {
+      const parsed = parseNullableInt(body[field]);
+      if (!parsed.ok) fields[field] = `${field} harus bilangan bulat >= 0 atau kosong`;
+      else value[field] = parsed.value;
+    }
+  }
+  return { fields, value };
+}
+
+function parseReviewBody(body, { partial = false } = {}) {
+  const fields = {};
+  if (!isPlainObject(body)) return { fields: { body: "body harus berupa objek JSON" }, value: null };
+  const allowed = partial
+    ? ["rating", "message", "reviewDate", "variantName", "badReasons", "hasSellerResponse", "reviewLike"]
+    : ["reviewId", "rating", "message", "reviewDate", "variantName", "badReasons", "hasSellerResponse", "reviewLike"];
+  collectUnknown(body, allowed, fields);
+  if (body.ownerId !== undefined) fields.ownerId = "ownerId diturunkan server, tidak boleh dikirim client";
+  if (partial && Object.keys(body).filter((k) => allowed.includes(k)).length === 0) {
+    fields.body = "minimal satu field harus dikirim";
+  }
+  const value = {};
+  if (!partial || "reviewId" in body) {
+    if (body.reviewId !== undefined && body.reviewId !== null && String(body.reviewId).trim() !== "") {
+      if ((typeof body.reviewId !== "string" && typeof body.reviewId !== "number") || String(body.reviewId).trim().length > 120) {
+        fields.reviewId = "reviewId maksimal 120 karakter";
+      } else value.reviewId = String(body.reviewId).trim();
+    } else if (!partial) value.reviewId = undefined;
+  }
+  if (!partial || "rating" in body) {
+    const n = Number(body.rating);
+    if (!Number.isInteger(n) || n < 1 || n > 5) fields.rating = "rating harus bilangan bulat 1 sampai 5";
+    else value.rating = n;
+  }
+  if (!partial || "message" in body) {
+    const raw = body.message;
+    if (raw !== undefined && raw !== null && (typeof raw !== "string" || raw.length > 5000)) fields.message = "message maksimal 5000 karakter";
+    else value.message = typeof raw === "string" ? raw.trim() : "";
+  }
+  if (!partial || "reviewDate" in body) {
+    if (body.reviewDate === undefined || body.reviewDate === null || body.reviewDate === "") value.reviewDate = null;
+    else {
+      const parsed = parseReviewDate(body.reviewDate);
+      if (!parsed.ok) fields.reviewDate = "reviewDate tidak valid";
+      else value.reviewDate = parsed.value;
+    }
+  }
+  if (!partial || "variantName" in body) {
+    const raw = body.variantName;
+    if (raw === undefined || raw === null) value.variantName = null;
+    else if (typeof raw !== "string" || raw.trim().length > 200) fields.variantName = "variantName maksimal 200 karakter";
+    else value.variantName = raw.trim() || null;
+  }
+  if (!partial || "badReasons" in body) {
+    const raw = body.badReasons;
+    if (raw === undefined || raw === null) value.badReasons = [];
+    else if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) value.badReasons = raw.map((x) => x.trim()).filter(Boolean);
+    else if (typeof raw === "string") value.badReasons = parseBadReasons(raw);
+    else fields.badReasons = "badReasons harus teks dipisah koma atau array teks";
+  }
+  if (!partial || "hasSellerResponse" in body) {
+    if (body.hasSellerResponse === undefined) value.hasSellerResponse = false;
+    else if (typeof body.hasSellerResponse !== "boolean") fields.hasSellerResponse = "hasSellerResponse harus boolean";
+    else value.hasSellerResponse = body.hasSellerResponse;
+  }
+  if (!partial || "reviewLike" in body) {
+    const parsed = parseNullableInt(body.reviewLike);
+    if (!parsed.ok) fields.reviewLike = "reviewLike harus bilangan bulat >= 0";
+    else value.reviewLike = parsed.value ?? 0;
+  }
+  return { fields, value };
+}
+
+function withMlInsight(review) {
+  return {
+    ...review,
+    mlInsight:
+      review && review.hasText && typeof review.message === "string"
+        ? predictSentiment(review.message)
+        : null,
+  };
+}
+
+function parseProductIdParam(req, res) {
+  const productId = Number(req.params.productId);
+  if (!Number.isInteger(productId) || productId <= 0) {
+    sendValidation(res, { productId: "productId tidak valid" });
+    return null;
+  }
+  return productId;
 }
 
 let userIndexesPromise = null;
@@ -537,14 +753,17 @@ app.get("/api/filters", async (_req, res) => {
       ]),
     ]);
     const productByCat = new Map(productGroups.map((g) => [g._id, g.n]));
-    const categories = reviewGroups
-      .map((g) => ({
-        slug: g._id,
-        label: categoryLabel(g._id),
-        reviews: g.n,
-        products: productByCat.get(g._id) || 0,
+    const reviewByCat = new Map(reviewGroups.map((g) => [g._id, g.n]));
+    const slugs = new Set([...productByCat.keys(), ...reviewByCat.keys()]);
+    const categories = [...slugs]
+      .filter(Boolean)
+      .map((slug) => ({
+        slug,
+        label: categoryLabel(slug),
+        reviews: reviewByCat.get(slug) || 0,
+        products: productByCat.get(slug) || 0,
       }))
-      .sort((a, b) => b.reviews - a.reviews);
+      .sort((a, b) => b.reviews - a.reviews || a.label.localeCompare(b.label));
     res.json({ categories, years: yearGroups.map((g) => String(g._id)) });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -747,31 +966,9 @@ app.get("/api/products", async (req, res) => {
     if (Object.keys(fields).length > 0) {
       return res.status(400).json({ error: "Parameter tidak valid", fields });
     }
-    const match = buildReviewMatch(params);
-    const stages = [
-      { $match: match },
-      productGroupStage(),
-      productComputedStage(),
-    ];
-    if (params.q) {
-      stages.push({ $match: { productName: { $regex: params.q, $options: "i" } } });
-    }
-    stages.push(
-      { $sort: PRODUCT_SORTS[params.sort] },
-      {
-        $facet: {
-          rows: [
-            { $skip: (params.page - 1) * params.pageSize },
-            { $limit: params.pageSize },
-          ],
-          totalCount: [{ $count: "n" }],
-        },
-      },
-    );
-    const [facet] = await aggregate(REVIEWS_COLLECTION, stages);
-    const total = facet.totalCount[0]?.n || 0;
+    const { rows, total } = await fetchProductRows(params);
     return res.json({
-      data: facet.rows.map(mapProductRow),
+      data: rows,
       total,
       page: params.page,
       pageSize: params.pageSize,
@@ -838,8 +1035,10 @@ app.get("/api/products/:productId/detail", async (req, res) => {
         .collection(REVIEWS_COLLECTION)
         .find(reviewMatch, {
           projection: {
-            _id: 0,
+            _id: 1,
             reviewId: 1,
+            productName: 1,
+            category: 1,
             variantName: 1,
             message: 1,
             hasText: 1,
@@ -872,7 +1071,10 @@ app.get("/api/products/:productId/detail", async (req, res) => {
         lowRating: 0,
         sellerReplies: 0,
       },
-      reviews,
+      reviews: reviews.map((rev) => ({
+        ...withMlInsight(rev),
+        _id: rev._id.toString(),
+      })),
       totalFiltered,
       page,
       pageSize,
@@ -889,21 +1091,7 @@ app.get("/api/products/export.csv", async (req, res) => {
     if (Object.keys(fields).length > 0) {
       return res.status(400).json({ error: "Parameter tidak valid", fields });
     }
-    const match = buildReviewMatch(params);
-    const stages = [
-      { $match: match },
-      productGroupStage(),
-      productComputedStage(),
-    ];
-    if (params.q) {
-      stages.push({ $match: { productName: { $regex: params.q, $options: "i" } } });
-    }
-    stages.push(
-      { $sort: PRODUCT_SORTS[params.sort] },
-      { $skip: (params.page - 1) * params.pageSize },
-      { $limit: params.pageSize },
-    );
-    const rows = await aggregate(REVIEWS_COLLECTION, stages);
+    const { rows } = await fetchProductRows(params);
     const header = [
       "productId",
       "productName",
@@ -915,10 +1103,7 @@ app.get("/api/products/export.csv", async (req, res) => {
       "positiveShare",
       "lowRatingShare",
     ];
-    const lines = rows.map((r) => {
-      const row = mapProductRow(r);
-      return header.map((h) => csvCell(row[h])).join(",");
-    });
+    const lines = rows.map((row) => header.map((h) => csvCell(row[h])).join(","));
     const body = [header.join(","), ...lines].join("\n") + "\n";
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
@@ -926,6 +1111,341 @@ app.get("/api/products/export.csv", async (req, res) => {
       `attachment; filename="products-page-${params.page}.csv"`,
     );
     return res.status(200).send(body);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/products/:productId", async (req, res) => {
+  try {
+    const productId = parseProductIdParam(req, res);
+    if (!productId) return undefined;
+    const db = await getDb();
+    const product = await db
+      .collection(PRODUCTS_COLLECTION)
+      .findOne({ productId }, { projection: { _id: 0 } });
+    if (!product) return res.status(404).json({ error: "Produk tidak ditemukan" });
+    return res.json({ ...mapProductDoc(product), categoryLabel: categoryLabel(product.category) });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/products", async (req, res) => {
+  try {
+    const { fields, value } = parseProductBody(req.body || {});
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getDb();
+    const col = db.collection(PRODUCTS_COLLECTION);
+    let productId = value.productId;
+    if (productId === undefined) {
+      const latest = await col.find({}, { projection: { productId: 1 } }).sort({ productId: -1 }).limit(1).toArray();
+      productId = (latest[0]?.productId || 0) + 1;
+    }
+    const exists = await col.findOne({ productId }, { projection: { _id: 1 } });
+    if (exists) return res.status(409).json({ error: "productId sudah ada", fields: { productId: "duplikat" } });
+    const now = new Date();
+    const doc = {
+      productId,
+      name: value.name,
+      category: value.category,
+      subcategory: value.subcategory ?? null,
+      priceIdr: value.priceIdr ?? null,
+      stickerPriceIdr: null,
+      soldCount: value.soldCount ?? null,
+      stock: value.stock ?? null,
+      preorder: false,
+      goldMerchant: false,
+      isOfficial: false,
+      isTopAds: false,
+      ratingAverage: null,
+      shopId: null,
+      shopLocation: value.shopLocation ?? null,
+      warehouseId: null,
+      productUrl: value.productUrl ?? null,
+      reviewCount: 0,
+      avgRating: 0,
+      positiveShare: 0,
+      lowRatingShare: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await col.insertOne(doc);
+    return res.status(201).json({ ...mapProductDoc(doc), categoryLabel: categoryLabel(doc.category) });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch("/api/products/:productId", async (req, res) => {
+  try {
+    const productId = parseProductIdParam(req, res);
+    if (!productId) return undefined;
+    const { fields, value } = parseProductBody(req.body || {}, { partial: true });
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getDb();
+    const col = db.collection(PRODUCTS_COLLECTION);
+    const existing = await col.findOne({ productId });
+    if (!existing) return res.status(404).json({ error: "Produk tidak ditemukan" });
+    const updated = await col.findOneAndUpdate(
+      { productId },
+      { $set: { ...value, updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+    const reviewSet = {};
+    if ("name" in value) reviewSet.productName = value.name;
+    if ("category" in value) reviewSet.category = value.category;
+    if ("subcategory" in value) reviewSet.subcategory = value.subcategory;
+    if ("priceIdr" in value) reviewSet.priceIdr = value.priceIdr;
+    if (Object.keys(reviewSet).length > 0) {
+      await db.collection(REVIEWS_COLLECTION).updateMany({ productId }, { $set: reviewSet });
+    }
+    return res.json({ ...mapProductDoc(updated), categoryLabel: categoryLabel(updated.category) });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/products/:productId", async (req, res) => {
+  try {
+    const productId = parseProductIdParam(req, res);
+    if (!productId) return undefined;
+    const db = await getDb();
+    const existing = await db.collection(PRODUCTS_COLLECTION).findOne({ productId });
+    if (!existing) return res.status(404).json({ error: "Produk tidak ditemukan" });
+    const [reviews, annotations, feedback] = await Promise.all([
+      db.collection(REVIEWS_COLLECTION).deleteMany({ productId }),
+      db.collection(ANNOTATIONS_COLLECTION).deleteMany({ ownerId: OWNER_ID, targetType: "product", targetKey: productId }),
+      db.collection(ML_FEEDBACK_COLLECTION).deleteMany({ ownerId: OWNER_ID, productId }),
+    ]);
+    await db.collection(PRODUCTS_COLLECTION).deleteOne({ productId });
+    return res.json({
+      deleted: true,
+      productId,
+      reviewsDeleted: reviews.deletedCount,
+      annotationsDeleted: annotations.deletedCount,
+      mlFeedbackDeleted: feedback.deletedCount,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/products/:productId/reviews", async (req, res) => {
+  try {
+    const productId = parseProductIdParam(req, res);
+    if (!productId) return undefined;
+    const { fields, value } = parseReviewBody(req.body || {});
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getDb();
+    const product = await db.collection(PRODUCTS_COLLECTION).findOne({ productId });
+    if (!product) return res.status(404).json({ error: "Produk tidak ditemukan" });
+    const reviewId = value.reviewId || `manual-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+    const duplicate = await db.collection(REVIEWS_COLLECTION).findOne({ reviewId }, { projection: { _id: 1 } });
+    if (duplicate) return res.status(409).json({ error: "reviewId sudah ada", fields: { reviewId: "duplikat" } });
+    const reviewFields = buildReviewFields({
+      rating: value.rating,
+      message: value.message ?? "",
+      badReasons: value.badReasons ?? [],
+      hasSellerResponse: value.hasSellerResponse ?? false,
+      reviewLike: value.reviewLike ?? 0,
+    });
+    const doc = buildReviewDocument({
+      product,
+      input: { reviewId, reviewDate: value.reviewDate ?? null, variantName: value.variantName ?? null },
+      fields: reviewFields,
+    });
+    const inserted = await db.collection(REVIEWS_COLLECTION).insertOne(doc);
+    await recomputeProductStats(db, [productId]);
+    return res.status(201).json(withMlInsight({ ...doc, _id: inserted.insertedId.toString() }));
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch("/api/reviews/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const { fields, value } = parseReviewBody(req.body || {}, { partial: true });
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getDb();
+    const col = db.collection(REVIEWS_COLLECTION);
+    const existing = await col.findOne({ _id: oid });
+    if (!existing) return res.status(404).json({ error: "Ulasan tidak ditemukan" });
+    const computed = buildReviewFields({
+      rating: value.rating !== undefined ? value.rating : existing.rating,
+      message: value.message !== undefined ? value.message : (existing.message ?? ""),
+      badReasons: value.badReasons !== undefined ? value.badReasons : existing.badReasons,
+      hasSellerResponse: value.hasSellerResponse !== undefined ? value.hasSellerResponse : existing.hasSellerResponse,
+      reviewLike: value.reviewLike !== undefined ? value.reviewLike : existing.reviewLike,
+    });
+    const set = { ...computed, updatedAt: new Date() };
+    if (value.reviewDate !== undefined) set.reviewDate = value.reviewDate;
+    if (value.variantName !== undefined) set.variantName = value.variantName;
+    const updated = await col.findOneAndUpdate({ _id: oid }, { $set: set }, { returnDocument: "after" });
+    await recomputeProductStats(db, [existing.productId]);
+    return res.json(withMlInsight({ ...updated, _id: oid.toString() }));
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/reviews/:id", async (req, res) => {
+  try {
+    const oid = parseObjectId(req, res);
+    if (!oid) return undefined;
+    const db = await getDb();
+    const col = db.collection(REVIEWS_COLLECTION);
+    const existing = await col.findOne({ _id: oid });
+    if (!existing) return res.status(404).json({ error: "Ulasan tidak ditemukan" });
+    await col.deleteOne({ _id: oid });
+    await recomputeProductStats(db, [existing.productId]);
+    return res.json({ deleted: true, productId: existing.productId });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/import/csv", express.text({ type: ["text/csv", "text/plain"], limit: "10mb" }), async (req, res) => {
+  try {
+    const text = typeof req.body === "string" ? req.body : "";
+    if (!text.trim()) return sendValidation(res, { file: "isi CSV kosong" });
+    const dryRun = req.query.dryRun === "1" || req.query.dryRun === "true";
+    const db = await getDb();
+    const result = await importCsv(db, text, { dryRun });
+    if (!dryRun && result.invalidRows > 0) {
+      return res.status(400).json({ error: "CSV berisi baris tidak valid", ...result });
+    }
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof CsvImportError) {
+      return res.status(err.status || 400).json({ error: err.message, ...err.details });
+    }
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/ml/insights", async (req, res) => {
+  try {
+    if (!mlAvailable()) return res.json({ available: false, model: null, items: [] });
+    const db = await getUserDb();
+    let limit = Number.parseInt(String(req.query.limit || "5"), 10);
+    if (!Number.isFinite(limit)) limit = 5;
+    limit = Math.min(Math.max(limit, 1), 20);
+    const decided = await db
+      .collection(ML_FEEDBACK_COLLECTION)
+      .find({ ownerId: OWNER_ID }, { projection: { _id: 0, reviewId: 1 } })
+      .toArray();
+    const decidedSet = new Set(decided.map((d) => String(d.reviewId)));
+    const candidates = await db
+      .collection(REVIEWS_COLLECTION)
+      .find(
+        { hasText: true, sentimentLabel: "tanpa-hit", message: { $type: "string" }, reviewId: { $type: "string" } },
+        {
+          projection: {
+            _id: 0,
+            reviewId: 1,
+            productId: 1,
+            productName: 1,
+            message: 1,
+            rating: 1,
+            reviewDate: 1,
+            sentimentLabel: 1,
+          },
+        },
+      )
+      .sort({ reviewDate: -1, _id: -1 })
+      .limit(600)
+      .toArray();
+    const items = [];
+    for (const review of candidates) {
+      if (decidedSet.has(String(review.reviewId))) continue;
+      const prediction = predictSentiment(review.message);
+      if (!prediction) continue;
+      if (prediction.confidence < 0.65) continue;
+      items.push({
+        reviewId: review.reviewId,
+        productId: review.productId,
+        productName: review.productName,
+        message: review.message,
+        rating: review.rating,
+        reviewDate: review.reviewDate,
+        lexiconLabel: review.sentimentLabel,
+        mlLabel: prediction.label,
+        mlConfidence: prediction.confidence,
+        mlReasons: prediction.reasons,
+        mlModelVersion: prediction.modelVersion,
+      });
+    }
+    items.sort((a, b) => b.mlConfidence - a.mlConfidence || String(a.reviewId).localeCompare(String(b.reviewId)));
+    return res.json({ available: true, model: getMlInfo(), items: items.slice(0, limit), totalCandidates: items.length });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/ml/insights/:reviewId/decision", async (req, res) => {
+  try {
+    const reviewId = String(req.params.reviewId || "").trim();
+    if (!reviewId) return sendValidation(res, { reviewId: "reviewId wajib diisi" });
+    const fields = {};
+    if (!isPlainObject(req.body)) return sendValidation(res, { body: "body harus berupa objek JSON" });
+    collectUnknown(req.body, ["decision", "correctedLabel", "note"], fields);
+    const decision = req.body.decision;
+    if (!["disetujui", "dikoreksi", "diabaikan"].includes(decision)) {
+      fields.decision = "decision harus disetujui, dikoreksi, atau diabaikan";
+    }
+    let correctedLabel = null;
+    if (decision === "dikoreksi") {
+      if (!["positif", "negatif"].includes(req.body.correctedLabel)) {
+        fields.correctedLabel = "correctedLabel harus positif atau negatif saat dikoreksi";
+      } else correctedLabel = req.body.correctedLabel;
+    }
+    const note = typeof req.body.note === "string" ? req.body.note.trim() : "";
+    if (note.length > 300) fields.note = "note maksimal 300 karakter";
+    if (Object.keys(fields).length > 0) return sendValidation(res, fields);
+    const db = await getUserDb();
+    const review = await db.collection(REVIEWS_COLLECTION).findOne({ reviewId });
+    if (!review) return res.status(404).json({ error: "Ulasan tidak ditemukan", fields: {} });
+    const prediction = typeof review.message === "string" ? predictSentiment(review.message) : null;
+    if (!prediction) return res.status(422).json({ error: "Model ML tidak dapat menilai teks ulasan ini", fields: {} });
+    const now = new Date();
+    const doc = await db.collection(ML_FEEDBACK_COLLECTION).findOneAndUpdate(
+      { ownerId: OWNER_ID, reviewId },
+      {
+        $set: {
+          ownerId: OWNER_ID,
+          reviewId,
+          productId: review.productId,
+          decision,
+          correctedLabel,
+          predictedLabel: prediction.label,
+          predictedConfidence: prediction.confidence,
+          modelVersion: prediction.modelVersion,
+          note,
+          updatedAt: now,
+        },
+        $setOnInsert: { createdAt: now },
+      },
+      { upsert: true, returnDocument: "after" },
+    );
+    return res.status(201).json(doc);
+  } catch (err) {
+    if (isDuplicateKey(err)) return sendDuplicate(res, "Keputusan untuk ulasan ini sudah ada");
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/ml/insights/:reviewId/decision", async (req, res) => {
+  try {
+    const reviewId = String(req.params.reviewId || "").trim();
+    const db = await getUserDb();
+    const result = await db
+      .collection(ML_FEEDBACK_COLLECTION)
+      .deleteOne({ ownerId: OWNER_ID, reviewId });
+    if (result.deletedCount === 0) return res.status(404).json({ error: "Keputusan tidak ditemukan", fields: {} });
+    return res.status(204).end();
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

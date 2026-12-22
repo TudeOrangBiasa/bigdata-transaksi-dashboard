@@ -14,6 +14,7 @@ export const PRODUCTS_COLLECTION = "products";
 export const REVIEWS_COLLECTION = "reviews";
 export const SAVED_FILTERS_COLLECTION = "saved_filters";
 export const ANNOTATIONS_COLLECTION = "annotations";
+export const ML_FEEDBACK_COLLECTION = "ml_feedback";
 
 // Dashboard belum memiliki autentikasi. Nilai pemilik tunggal diturunkan
 // server dari environment dan tidak pernah diterima dari client.
@@ -39,6 +40,14 @@ export async function ensureUserIndexes(db) {
   await db.collection(ANNOTATIONS_COLLECTION).createIndex(
     { ownerId: 1, status: 1 },
     { name: "owner_status" },
+  );
+  await db.collection(ML_FEEDBACK_COLLECTION).createIndex(
+    { ownerId: 1, reviewId: 1 },
+    { unique: true, name: "owner_review_unique" },
+  );
+  await db.collection(ML_FEEDBACK_COLLECTION).createIndex(
+    { ownerId: 1, updatedAt: -1 },
+    { name: "owner_updatedAt_desc" },
   );
 }
 

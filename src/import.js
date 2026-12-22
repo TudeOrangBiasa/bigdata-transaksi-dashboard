@@ -152,6 +152,9 @@ async function main() {
         warehouseId: parseCount(p.warehouse_id),
         productUrl: p.product_url ? String(p.product_url) : null,
         reviewCount: 0,
+        avgRating: 0,
+        positiveShare: 0,
+        lowRatingShare: 0,
       });
     }
     const productDoc = productById.get(productId);
@@ -199,6 +202,11 @@ async function main() {
       });
       reviewCount++;
       productDoc.reviewCount++;
+      productDoc._ratingSum = (productDoc._ratingSum || 0) + (Number(rev.review_rating) || 0);
+      const isClassified = ["positif", "negatif", "campuran"].includes(sentiment.label);
+      productDoc._withText = (productDoc._withText || 0) + (isClassified ? 1 : 0);
+      productDoc._positive = (productDoc._positive || 0) + (sentiment.label === "positif" ? 1 : 0);
+      productDoc._lowRating = (productDoc._lowRating || 0) + (Number(rev.review_rating) <= 2 ? 1 : 0);
       if (message) reviewWithText++;
       if (reviews.length >= 2000) await flushReviews();
     }
@@ -210,7 +218,22 @@ async function main() {
   }
   await flushReviews();
 
-  const mergedProducts = [...productById.values()];
+  const mergedProducts = [...productById.values()].map((doc) => {
+    const {
+      _ratingSum = 0,
+      _withText = 0,
+      _positive = 0,
+      _lowRating = 0,
+      ...rest
+    } = doc;
+    const round2 = (n) => Math.round(n * 100) / 100;
+    return {
+      ...rest,
+      avgRating: rest.reviewCount ? round2((_ratingSum || 0) / rest.reviewCount) : 0,
+      positiveShare: _withText ? round2((_positive / _withText) * 100) : 0,
+      lowRatingShare: rest.reviewCount ? round2((_lowRating / rest.reviewCount) * 100) : 0,
+    };
+  });
   for (let i = 0; i < mergedProducts.length; i += 500) {
     await productsCol.insertMany(mergedProducts.slice(i, i + 500), {
       ordered: false,
