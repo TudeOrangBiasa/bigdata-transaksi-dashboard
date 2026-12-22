@@ -10,7 +10,7 @@ Model TLA+ di folder ini memeriksa janji integritas data untuk operasi tulis API
 
 ## Temuan sebelum perbaikan
 
-Model tanpa kunci di `before-serialization/` menemukan tiga counterexample pada kode sebelum commit `f9c0e1c`.
+Model tanpa kunci di `before-serialization/` menemukan tiga counterexample pada kode sebelum commit `cdbfb61`.
 
 1. `StatsRace`: request A menambah r1 lalu membaca jumlah 1. Request B menambah r2, membaca jumlah 2, dan menulis `stored = 2`. Request A lalu menulis `stored = 1`. Saat berhenti, tersimpan 1 padahal ada 2 ulasan.
 2. `OrphanRace`: tambah ulasan lolos pengecekan produk, hapus produk menjalankan hapus ulasan lalu hapus produk, dan insert ulasan berjalan sesudahnya sehingga ulasan yatim tersisa. Jalur yang sama ada untuk anotasi.

@@ -5,7 +5,7 @@ description: Formal verification of dashboard write invariants for product and r
 
 # Data integrity formal verification
 
-Covered code at sync commit `f9c0e1c`:
+Covered code at sync commit `cdbfb61`:
 
 - `src/server.js`: middleware `serializeApiWrites`, route produk dan ulasan (`POST/PATCH/DELETE /api/products`, `POST /api/products/:productId/reviews`, `PATCH/DELETE /api/reviews/:id`), route anotasi, route import CSV, route keputusan ML.
 - `src/product-stats.js`: `recomputeProductStats`.
