@@ -34,6 +34,10 @@ import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import { fmtFull, fmt1, fmtPrice } from "@/lib/format";
 import { getFixtureData } from "@/lib/worst-case-data";
+import { AnnotationTargetDialog } from "@/components/annotation-target-dialog";
+import { ProductFormDialog } from "@/components/product-form-dialog";
+import { ImportCsvDialog } from "@/components/import-csv-dialog";
+import { MlInsightPanel } from "@/components/ml-insight-panel";
 
 const loadCharts = () => import("@/components/charts");
 const TrendChart = lazy(() =>
@@ -174,6 +178,9 @@ export default function App() {
   const [reloadTick, setReloadTick] = useState(0);
   const [activeTab, setActiveTab] = useState("ringkasan");
   const [selectedProductId, setSelectedProductId] = useState(null);
+  const [annotationTargetOpen, setAnnotationTargetOpen] = useState(false);
+  const [productForm, setProductForm] = useState(null);
+  const [importCsvOpen, setImportCsvOpen] = useState(false);
   const presetToggleRef = useRef(null);
   const annotationTriggerRef = useRef(null);
   const confirmTriggerRef = useRef(null);
@@ -584,6 +591,50 @@ export default function App() {
       isWatched: existing?.isWatched || false,
       note: existing?.note || "",
       error: "",
+    });
+  }
+
+  function openAnnotationTargetPicker() {
+    if (fixture) {
+      setActionMessage("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+      return;
+    }
+    annotationTriggerRef.current = document.activeElement;
+    setAnnotationTargetOpen(true);
+  }
+
+  function handleAnnotationTargetPick(target) {
+    setAnnotationTargetOpen(false);
+    const existing = target.targetType === "category"
+      ? annotationsByCategory[target.targetKey]
+      : annotationsByProduct[target.targetKey];
+    openAnnotationForm({ ...target, existing });
+  }
+
+  function refreshCatalog() {
+    if (fixture) return;
+    setReloadTick((t) => t + 1);
+    fetchJson("/api/health").then(setHealth).catch(() => {});
+    fetchJson("/api/filters").then(setFilters).catch(() => {});
+  }
+
+  function askDeleteProduct(row) {
+    if (fixture) {
+      setActionMessage("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+      return;
+    }
+    confirmTriggerRef.current = document.activeElement;
+    confirmFallbackRef.current = "panel";
+    confirmActionRef.current = false;
+    setConfirmDialog({
+      title: "Hapus produk",
+      message: 'Hapus produk "' + row.productName + '" beserta ' + fmtFull.format(row.reviewCount || 0) + ' ulasan? Tindakan ini tidak bisa dibatalkan.',
+      confirmLabel: "Hapus produk",
+      onConfirm: async () => {
+        const res = await fetchJson("/api/products/" + row.productId, { method: "DELETE" });
+        setActionMessage("Produk dihapus." + (res?.reviewsDeleted ? " " + res.reviewsDeleted + " ulasan ikut dihapus." : ""));
+        refreshCatalog();
+      },
     });
   }
 
@@ -1222,6 +1273,7 @@ export default function App() {
                       </CardContent>
                     </Card>
                   </section>
+                  {!fixture && <MlInsightPanel />}
                 </TabsContent>
 
                 <TabsContent value="produk">
@@ -1234,12 +1286,42 @@ export default function App() {
                             Cari, urutkan, dan tandai produk untuk tindak lanjut owner
                           </CardDescription>
                         </div>
-                        <Button asChild variant="outline" className="h-10 gap-1.5 px-3.5 text-sm font-medium text-primary transition-all duration-150 active:scale-[0.98]">
-                          <a href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}>
-                            <Download className="h-4 w-4" />
-                            Unduh CSV
-                          </a>
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-10 gap-1.5 px-3.5 text-sm font-medium"
+                            onClick={() => {
+                              if (fixture) {
+                                setActionMessage("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+                                return;
+                              }
+                              setProductForm({ mode: "create" });
+                            }}
+                          >
+                            Tambah Produk
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-10 gap-1.5 px-3.5 text-sm font-medium"
+                            onClick={() => {
+                              if (fixture) {
+                                setActionMessage("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+                                return;
+                              }
+                              setImportCsvOpen(true);
+                            }}
+                          >
+                            Import CSV
+                          </Button>
+                          <Button asChild variant="outline" className="h-10 gap-1.5 px-3.5 text-sm font-medium text-primary transition-all duration-150 active:scale-[0.98]">
+                            <a href={API_BASE + "api/products/export.csv?" + productsExportParams.toString()}>
+                              <Download className="h-4 w-4" />
+                              Unduh CSV
+                            </a>
+                          </Button>
+                        </div>
                       </div>
                     </CardHeader>
                     <CardContent>
@@ -1356,6 +1438,30 @@ export default function App() {
                                         type="button"
                                         variant="outline"
                                         size="sm"
+                                        onClick={() => {
+                                          if (fixture) {
+                                            setActionMessage("Mode demo data hanya baca. Muat ulang tanpa parameter data untuk menulis.");
+                                            return;
+                                          }
+                                          setProductForm({ mode: "edit", productId: r.productId });
+                                        }}
+                                        className="h-8 px-2.5 text-xs font-medium"
+                                      >
+                                        Ubah
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => askDeleteProduct(r)}
+                                        className="h-8 px-2.5 text-xs font-medium text-destructive"
+                                      >
+                                        Hapus
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
                                         onMouseEnter={prefetchAnnotationDialog}
                                         onFocus={prefetchAnnotationDialog}
                                         onClick={() => openAnnotationForm({ targetType: "product", targetKey: r.productId, targetLabel: r.productName, existing: annotationsByProduct[r.productId] })}
@@ -1454,19 +1560,7 @@ export default function App() {
                       pageInfoRef={annotationsPageInfoRef}
                       labelFor={annotationLabelFor}
                       onOpenForm={(ann) => openAnnotationForm({ targetType: ann.targetType, targetKey: ann.targetKey, targetLabel: annotationLabelFor(ann), existing: ann })}
-                      onCreateNew={() => {
-                        const targetCat = category
-                          ? filters.categories.find((c) => c.slug === category)
-                          : byCategory[0];
-                        const key = targetCat ? (targetCat.slug || targetCat.category) : "elektronik";
-                        const label = targetCat ? targetCat.label : "Elektronik";
-                        openAnnotationForm({
-                          targetType: "category",
-                          targetKey: key,
-                          targetLabel: label,
-                          existing: annotationsByCategory[key],
-                        });
-                      }}
+                      onCreateNew={openAnnotationTargetPicker}
                       onGoToProducts={() => setActiveTab("produk")}
                       onAskDelete={askDeleteAnnotation}
                       onPrefetchForm={prefetchAnnotationDialog}
@@ -1544,9 +1638,38 @@ export default function App() {
                 existing: annotationsByProduct[prod.productId],
               });
             }}
+            onChanged={(msg) => {
+              if (msg) setActionMessage(msg);
+              refreshCatalog();
+            }}
           />
         </Suspense>
       )}
+      <AnnotationTargetDialog
+        open={annotationTargetOpen}
+        categories={filters.categories}
+        onClose={() => setAnnotationTargetOpen(false)}
+        onPick={handleAnnotationTargetPick}
+      />
+      <ProductFormDialog
+        open={Boolean(productForm)}
+        mode={productForm?.mode || "create"}
+        productId={productForm?.productId || null}
+        categories={filters.categories}
+        onClose={() => setProductForm(null)}
+        onSaved={(msg) => {
+          if (msg) setActionMessage(msg);
+          refreshCatalog();
+        }}
+      />
+      <ImportCsvDialog
+        open={importCsvOpen}
+        onClose={() => setImportCsvOpen(false)}
+        onImported={(msg) => {
+          if (msg) setActionMessage(msg);
+          refreshCatalog();
+        }}
+      />
       <Toaster />
 
       {DATA_PARAMS.has("data") && (

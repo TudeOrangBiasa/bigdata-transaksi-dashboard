@@ -79,13 +79,13 @@ export function AnnotationPanel({
           <div className="rounded-lg border border-dashed border-border bg-muted/20 p-6 text-center">
             <p className="text-sm font-medium text-foreground">Belum ada catatan tindak lanjut.</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Klik Tambah Catatan untuk menandai kategori aktif, atau pilih produk spesifik dari Daftar Produk.
+              Klik Tambah Catatan lalu pilih dulu kategori atau produk yang mau ditandai.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               {onCreateNew && (
                 <Button type="button" onClick={onCreateNew} className="h-10 gap-1.5 px-4 text-sm">
                   <Plus className="h-4 w-4" />
-                  Tambah Catatan Kategori
+                  Tambah Catatan
                 </Button>
               )}
               {onGoToProducts && (

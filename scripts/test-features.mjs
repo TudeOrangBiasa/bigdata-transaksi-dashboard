@@ -30,11 +30,13 @@ async function req(method, path, body, headers = {}) {
   }
   const res = await fetch(BASE + path, opts);
   const text = await res.text();
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    json = null;
+  let json;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
   }
   return { status: res.status, json, text, headers: res.headers };
 }

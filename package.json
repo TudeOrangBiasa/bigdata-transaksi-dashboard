@@ -13,6 +13,7 @@
     "import:sample": "node src/import.js --limit 20",
     "export-summary": "node scripts/export-summary.js",
     "test": "node scripts/test-invariants.mjs",
+    "test:features": "node scripts/test-features.mjs",
     "lint": "eslint \"frontend/src/**/*.{js,jsx}\" \"src/**/*.js\" \"scripts/**/*.js\" \"scripts/**/*.mjs\" vite.config.js eslint.config.js"
   },
   "dependencies": {

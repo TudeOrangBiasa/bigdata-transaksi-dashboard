@@ -121,6 +121,18 @@ node scripts/validasi-sentimen.js
 
 # Ekspor ringkasan agregasi dashboard ke JSON kecil (server harus jalan)
 npm run export-summary
+
+# Sinkronkan statistik ringkasan produk dari reviews ke products
+node scripts/sync-product-stats.mjs
+
+# Uji fitur CRUD, import CSV, dan ML (server harus jalan)
+BASE_URL=http://localhost:4020 npm run test:features
+
+# Latih ulang model ML sentimen (opsional, butuh Python + scikit-learn)
+python3 -m venv /tmp/mlvenv
+/tmp/mlvenv/bin/pip install -r ml/requirements.txt
+node scripts/export-ml-samples.mjs /tmp/ml-samples.jsonl 15000
+/tmp/mlvenv/bin/python ml/train_sentiment.py /tmp/ml-samples.jsonl
 ```
 
 Isi `.env`:
@@ -265,8 +277,50 @@ Dua resource milik pengguna hidup pada koleksi sampingan `saved_filters` dan `an
 
 Status anotasi adalah enum `perlu_dicek`, `dipantau`, atau `selesai`. `isWatched` menandai pantauan pada dokumen yang sama, bukan koleksi tersendiri. Catatan dibatasi 500 karakter sesudah pangkasan.
 
+Tombol Tambah Catatan di tab Tindak Lanjut membuka dialog pilih target lebih dulu. Pengguna memilih jenis target (Kategori atau Produk) dan itemnya sebelum formulir catatan terbuka; tidak ada target yang dipilih otomatis. Tombol Tandai pada baris kategori atau produk tetap membawa target item tersebut karena pengguna mengklik item yang dimaksud.
+
+### CRUD produk dan ulasan
+
+Koleksi `products` dan `reviews` kini bisa dikelola lewat dashboard dan API. Statistik ringkasan produk (`reviewCount`, `avgRating`, `positiveShare`, `lowRatingShare`) disimpan di dokumen produk dan dihitung ulang setiap ulasan dibuat, diubah, dihapus, atau diimpor. Daftar produk tanpa filter tahun membaca koleksi `products` langsung sehingga produk baru tanpa ulasan tetap muncul; filter tahun tetap memakai agregasi `reviews` agar statistiknya sesuai rentang tahun.
+
+| Metode dan path | Fungsi |
+| --- | --- |
+| `GET /api/products/:productId` | Mengambil metadata satu produk |
+| `POST /api/products` | Membuat produk baru dengan `name` wajib, `productId` opsional (otomatis dari ID tertinggi + 1), plus `category`, `subcategory`, `priceIdr`, `soldCount`, `stock`, `shopLocation`, `productUrl` |
+| `PATCH /api/products/:productId` | Mengubah metadata produk. Perubahan nama, kategori, subkategori, dan harga diteruskan ke seluruh ulasan produk tersebut |
+| `DELETE /api/products/:productId` | Menghapus produk beserta ulasannya, anotasi produk itu, dan keputusan ML terkait |
+| `POST /api/products/:productId/reviews` | Menambah ulasan baru: `rating` 1 sampai 5 wajib, `reviewId` opsional (dibuat otomatis), `message`, `reviewDate`, `variantName`, `badReasons`, `hasSellerResponse`, `reviewLike` |
+| `PATCH /api/reviews/:id` | Mengubah ulasan dan menghitung ulang sentimen leksikon serta `badReasons` |
+| `DELETE /api/reviews/:id` | Menghapus satu ulasan dan memperbarui statistik produk |
+
+Nilai sentimen ulasan baru dihitung memakai leksikon yang sama dengan importer. Respons detail dan respons tulis ulasan menyertakan `mlInsight` berisi saran model ML (label, confidence, alasan token) yang bukan label final.
+
+### Import CSV
+
+`POST /api/import/csv?dryRun=1` memvalidasi CSV tanpa menulis, sedangkan `POST /api/import/csv` menulis hanya jika seluruh baris valid. Body dikirim sebagai `text/csv` dengan batas 10 MB. Jenis CSV dideteksi dari header:
+
+1. Produk: kolom wajib `product_id` dan `name`; kolom opsional `category`, `subcategory`, `price_idr`, `sold_count`, `stock`, `shop_location`, `product_url`. Baris dengan `product_id` yang sudah ada diperbarui (upsert), dan perubahan metadata diteruskan ke ulasan produk tersebut.
+2. Ulasan: kolom wajib `review_id`, `product_id`, `rating`; kolom opsional `message`, `review_date`, `variant_name`, `bad_reasons`, `review_like`, `has_seller_response`. Produk harus sudah ada di database dan `review_id` tidak boleh duplikat. Sentimen leksikon dihitung saat import, lalu statistik produk yang terlibat dihitung ulang.
+
+Respons validasi berisi `type`, `totalRows`, `validRows`, `invalidRows`, `errors` (nomor baris dan pesan) serta `sample`. Respons commit menambahkan `created` dan `updated` untuk produk atau `inserted` untuk ulasan. Dialog Import CSV di tab Produk dan Keluhan menyediakan unduh template, validasi, lalu tombol import setelah semua baris valid.
+
+### Insight ML untuk dicek owner
+
+Model sentimen ringan dilatih offline dengan scikit-learn (open source) memakai TF-IDF 1-2 gram dan Logistic Regression. Artefak model ada di `ml/sentiment-model.json` (sekitar 710 KB) dan dieksekusi di Node tanpa service tambahan; inferensi hanya untuk sejumlah kecil ulasan yang ditampilkan. Label latih memakai bintang sebagai weak label (rating 1-2 negatif, 4-5 positif) dan dievaluasi pada test set terpisah di `ml/metrics.json`. Model ini adalah insight, bukan pengganti leksikon; label leksikon di database tidak ditimpa.
+
+| Metode dan path | Fungsi |
+| --- | --- |
+| `GET /api/ml/insights?limit=5` | Mengambil ulasan berleksikon `tanpa-hit` yang belum diputuskan, berisi `mlLabel`, `mlConfidence`, `mlReasons`, plus versi dan metrik model |
+| `POST /api/ml/insights/:reviewId/decision` | Menyimpan keputusan owner: `decision` salah satu `disetujui`, `dikoreksi`, atau `diabaikan`; `correctedLabel` wajib untuk `dikoreksi` |
+| `DELETE /api/ml/insights/:reviewId/decision` | Menghapus keputusan (reset) untuk ulasan tersebut |
+
+Keputusan disimpan di koleksi `ml_feedback` per `ownerId` dan `reviewId`. Panel Insight ML di tab Ringkasan menampilkan saran beserta tombol Setujui, Koreksi ke label sebaliknya, dan Abaikan; setelah diputuskan ulasan keluar dari antrean saran. Badge Insight ML di dialog detail produk hanya menandai saran model dengan confidence, tetap terpisah dari label leksikon.
+
 ## Fitur dashboard
 
+- CRUD produk dan ulasan: tambah, ubah, dan hapus produk (dengan konfirmasi dan cascade ulasan) serta tambah, ubah, dan hapus ulasan di dialog detail produk.
+- Import CSV produk dan ulasan dengan validasi dry-run, template, dan laporan baris bermasalah sebelum menulis ke MongoDB.
+- Insight ML untuk ulasan `tanpa-hit` dengan tombol Setujui, Koreksi, dan Abaikan yang disimpan sebagai keputusan owner; badge ML juga tampil di daftar ulasan mentah.
 - Tiga kartu keputusan di Ringkasan: kategori yang perlu diperbaiki dulu beserta keluhan utamanya, kepuasan dan respon penjual (persentase positif, keluhan 1-2, dan rasio balasan penjual dari basis ulasan berteks), serta volume review dengan rata-rata rating dan puncak periode.
 - Grafik garis tren per bulan (atau per tahun lewat pilihan Tren per) yang menampilkan total review dan rating rendah sekaligus, dengan titik puncak volume review ditandai.
 - Grafik batang horizontal jumlah review per kategori teratas, dengan ringkasan rata-rata rating, persentase positif, dan persentase rating rendah per kategori. Legenda rating rendah tertinggi hanya tampil bila kategori berisiko termasuk dalam delapan kategori yang digambar.
@@ -275,7 +329,7 @@ Status anotasi adalah enum `perlu_dicek`, `dipantau`, atau `selesai`. `isWatched
 - Filter kategori dan tahun yang berlaku untuk semua kartu, grafik, tabel, dan panel.
 - Bilah navigasi lengket untuk lompat antar bagian (Ringkasan, Tren & Kategori, Produk & Keluhan, Tindak Lanjut) dengan penanda bagian yang sedang dibaca, plus tombol kembali ke atas.
 - Tombol reset filter yang hanya satu terlihat pada satu posisi gulir, ringkasan filter aktif pada bilah navigasi saat kartu filter tergulir keluar, dan filter yang ikut tercatat di URL sehingga tampilan terfilter bisa dibagikan dan tetap ada setelah halaman dimuat ulang.
-- Tabel produk yang bisa dicari namanya, diurutkan lewat sort allowlist server, dinavigasi per halaman, dan diunduh sebagai CSV halaman aktif.
+- Tabel produk yang bisa dicari namanya, diurutkan lewat sort allowlist server, dinavigasi per halaman, dan diunduh sebagai CSV halaman aktif, dilengkapi tombol Tambah Produk, Import CSV, Ubah, dan Hapus.
 - Preset tampilan filter yang disimpan pengguna, diterapkan dengan satu klik, dan dihapus lewat dialog konfirmasi.
 - Catatan keputusan per produk dan per kategori dengan status tindak lanjut dan pilihan pantauan, lengkap dengan panel Tindak Lanjut Saya. Panel menampilkan chip hitungan per status (Perlu dicek, Dipantau, Selesai) yang bisa diklik untuk menyaring daftar, hanya tampilkan panduan satu langkah ke bagian Produk dan Keluhan saat masih nol catatan, dan saat ada catatan bisa difilter, dicari, dinavigasi, diubah, dihapus, dan diekspor sebagai CSV.
 
@@ -342,7 +396,20 @@ bigdata-transaksi-dashboard/
     db.js               (koneksi MongoDB, db tokopedia_review)
     import.js           (importer streaming: dedupe, explode, sentimen)
     sentiment.js        (leksikon sentimen Bahasa Indonesia)
-    server.js           (Express API agregasi plus static dist)
+    src/
+      import.js         (importer streaming dari JSON ke MongoDB)
+      server.js         (Express API: agregasi, CRUD produk/ulasan, import CSV, ML)
+      db.js             (koneksi MongoDB, nama koleksi, indeks)
+      sentiment.js      (leksikon sentimen rule-based)
+      ml.js             (inferensi ML TF-IDF + Logistic Regression)
+      csv-import.js     (parser dan validasi import CSV)
+      review-fields.js  (validasi dan dokumen ulasan bersama)
+      product-stats.js  (hitung ulang statistik produk)
+    ml/
+      train_sentiment.py (pelatihan model scikit-learn)
+      requirements.txt
+      sentiment-model.json (artefak model untuk inferensi Node)
+      metrics.json       (metrik test set dan baseline leksikon)
   vite.config.js        (root frontend, proxy /api ke 4020 untuk dev)
   frontend/
     index.html
@@ -355,12 +422,22 @@ bigdata-transaksi-dashboard/
       lib/format.js     (format angka id-ID bersama)
       lib/worst-case-data.js (fixture dev ?data=worst|empty|one)
       components/charts.jsx (grafik tren dan kategori, lazy)
+      components/product-form-dialog.jsx (form tambah/ubah produk)
+      components/review-form-dialog.jsx (form tambah/ubah ulasan)
+      components/import-csv-dialog.jsx (dialog validasi dan import CSV)
+      components/ml-insight-panel.jsx (panel saran ML untuk dicek owner)
+      components/annotation-target-dialog.jsx (pilih target sebelum Tambah Catatan)
+      lib/api.js (fetch JSON bersama untuk komponen baru)
   dist/                 (hasil npm run build, disajikan server production)
   data/                 (berkas dataset 663 MB, tidak ikut repo)
   scripts/
     verifikasi-python.py
     validasi-sentimen.js
     export-summary.js
+    export-ml-samples.mjs (ekspor sampel latih dari MongoDB)
+    sync-product-stats.mjs (sinkron statistik produk dari reviews)
+    test-features.mjs (uji CRUD, CSV, dan ML)
+  ml/                   (skrip latih dan artefak model)
   README.md
 ```
 
@@ -378,7 +455,8 @@ Kontribusi dibuka untuk perbaikan project ini dalam cakupan tugas yang sama:
 
 ## Keterbatasan
 
-- Skor sentimen adalah sentimen teks keseluruhan berbasis leksikon rule-based, bukan penilaian kualitas produk murni dan bukan output model machine learning. Kata tentang pengiriman, kemasan, dan pelayanan ikut terhitung dalam skor yang sama. Cakupannya 830.639 dari 1.072.812 review berteks; teks slang pendek tanpa kata leksikon berlabel `tanpa-hit`.
+- Skor sentimen leksikon adalah sentimen teks keseluruhan berbasis leksikon rule-based, bukan penilaian kualitas produk murni. Kata tentang pengiriman, kemasan, dan pelayanan ikut terhitung dalam skor yang sama. Cakupannya 830.639 dari 1.072.812 review berteks; teks slang pendek tanpa kata leksikon berlabel `tanpa-hit`.
+- Insight ML adalah saran yang dilatih dari label bintang (weak label), bukan kebenaran final. Ulasan yang disarankan model wajib dicek owner lewat Setujui, Koreksi, atau Abaikan; label leksikon dan rating bintang tidak ditimpa oleh model.
 - Rating sangat miring ke 5 (1.217.252 dari 1.346.623 entri sumber), jadi rata-rata rating mudah menyembunyikan masalah. Dashboard selalu menampilkan jumlah absolut dan laju rating rendah di samping rata-rata.
 - Harga, `count_sold`, stok, dan status produk adalah snapshot katalog saat scrape 2025. Keduanya tidak dapat dipakai menghitung pendapatan historis per tanggal review, dan `count_sold` yang kosong berarti tidak tercatat, bukan nol terjual.
 - Dataset adalah hasil scrape produk yang masih ada pada 2025, sehingga produk dan toko yang sudah tutup tidak terwakili (survivorship bias). Volume review tahun lama jauh lebih kecil dan tidak sebanding langsung dengan tahun terbaru.

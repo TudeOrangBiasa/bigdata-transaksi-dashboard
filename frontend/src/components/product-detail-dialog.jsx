@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, MapPin, MessageSquare, Package, Star } from "lucide-react";
+import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,9 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fmt1, fmtFull, fmtPrice } from "@/lib/format";
+import { apiFetchJson } from "@/lib/api";
+import { ReviewFormDialog } from "@/components/review-form-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 const API_BASE = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
 
@@ -29,13 +33,16 @@ const SENTIMENT_BADGE = {
   "tanpa-hit": "border-slate-200 bg-slate-50 text-slate-600",
 };
 
-export function ProductDetailDialog({ productId, onClose, onAnnotate }) {
+export function ProductDetailDialog({ productId, onClose, onAnnotate, onChanged }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sentiment, setSentiment] = useState("");
   const [ratingFilter, setRatingFilter] = useState("");
   const [page, setPage] = useState(1);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [reviewForm, setReviewForm] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   useEffect(() => {
     if (!productId) return undefined;
@@ -65,12 +72,13 @@ export function ProductDetailDialog({ productId, onClose, onAnnotate }) {
     return () => {
       cancelled = true;
     };
-  }, [productId, sentiment, ratingFilter, page]);
+  }, [productId, sentiment, ratingFilter, page, refreshTick]);
 
   const product = data?.product;
   const stats = data?.stats;
 
   return (
+    <>
     <Dialog open={Boolean(productId)} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[88vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
@@ -160,6 +168,15 @@ export function ProductDetailDialog({ productId, onClose, onAnnotate }) {
                       Tandai Produk
                     </Button>
                   )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 px-2.5 text-xs"
+                    onClick={() => setReviewForm({ mode: "create", review: null })}
+                  >
+                    Tambah Ulasan
+                  </Button>
                 </div>
               </div>
             )}
@@ -222,6 +239,20 @@ export function ProductDetailDialog({ productId, onClose, onAnnotate }) {
                               {rev.sentimentLabel} (skor {rev.sentimentScore})
                             </Badge>
                           )}
+                          {rev.mlInsight && (
+                            <Badge
+                              variant="outline"
+                              className="border-indigo-200 bg-indigo-50 text-indigo-700"
+                              title={
+                                "Saran ML, bukan keputusan final" +
+                                (Array.isArray(rev.mlInsight.reasons) && rev.mlInsight.reasons.length
+                                  ? ": " + rev.mlInsight.reasons.map((r) => r.term).join(", ")
+                                  : "")
+                              }
+                            >
+                              Insight ML: {rev.mlInsight.label} {Math.round((rev.mlInsight.confidence || 0) * 100)}%
+                            </Badge>
+                          )}
                           {rev.variantName && (
                             <span className="text-muted-foreground">Varian: {rev.variantName}</span>
                           )}
@@ -241,6 +272,39 @@ export function ProductDetailDialog({ productId, onClose, onAnnotate }) {
                               {reason}
                             </Badge>
                           ))}
+                        </div>
+                      )}
+                      {rev._id && (
+                        <div className="mt-2 flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs"
+                            onClick={() => setReviewForm({ mode: "edit", review: rev })}
+                          >
+                            Ubah
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs"
+                            onClick={() =>
+                              setConfirmDialog({
+                                title: "Hapus ulasan",
+                                message: "Hapus ulasan " + (rev.reviewId || "ini") + "? Tindakan ini tidak bisa dibatalkan.",
+                                confirmLabel: "Hapus ulasan",
+                                onConfirm: async () => {
+                                  await apiFetchJson("/api/reviews/" + rev._id, { method: "DELETE" });
+                                  onChanged?.("Ulasan dihapus.");
+                                  setRefreshTick((t) => t + 1);
+                                },
+                              })
+                            }
+                          >
+                            Hapus
+                          </Button>
                         </div>
                       )}
                     </li>
@@ -282,5 +346,31 @@ export function ProductDetailDialog({ productId, onClose, onAnnotate }) {
         ) : null}
       </DialogContent>
     </Dialog>
+      <ReviewFormDialog
+        open={Boolean(reviewForm)}
+        productId={productId}
+        productName={data?.product?.name || ""}
+        review={reviewForm?.review || null}
+        onClose={() => setReviewForm(null)}
+        onSaved={(msg) => {
+          onChanged?.(msg);
+          setRefreshTick((t) => t + 1);
+        }}
+      />
+      {confirmDialog && (
+        <ConfirmDialog
+          dialog={confirmDialog}
+          onClose={() => setConfirmDialog(null)}
+          onRun={async (dialog) => {
+            setConfirmDialog(null);
+            try {
+              await dialog.onConfirm();
+            } catch {
+              toast.error("Tindakan gagal. Coba lagi.");
+            }
+          }}
+        />
+      )}
+    </>
   );
 }
